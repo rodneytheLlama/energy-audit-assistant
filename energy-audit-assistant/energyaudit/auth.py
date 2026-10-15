@@ -1,0 +1,149 @@
+"""Users, roles and permissions.
+
+The permission *names* are fixed in code (``PERMISSIONS``).  Which role holds which permission is
+data, stored in the database and editable by an administrator in Admin > Roles & permissions.
+The built-in ``admin`` role is locked: it always holds every permission, so an administrator can
+never lock themselves out.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import secrets
+import sqlite3
+from datetime import datetime, timedelta, timezone
+
+from .db import audit, now_iso
+from .settings import Settings
+
+# key -> (group, label, description)
+PERMISSIONS: dict[str, tuple[str, str, str]] = {
+    "dashboard.view":      ("Reports", "View daily report", "See the daily report, trends and history."),
+    "summaries.view":      ("Reports", "Read AI summaries", "See the plain-English summary on each daily report."),
+    "summaries.details":   ("Reports", "See verification details", "See which figures were checked and how the summary was produced."),
+    "summaries.generate":  ("Reports", "Generate summaries", "Create or regenerate a day's summary (uses the AI provider)."),
+    "anomalies.view":      ("Anomalies", "View anomalies", "See flagged anomalies."),
+    "anomalies.acknowledge": ("Anomalies", "Acknowledge anomalies", "Mark an anomaly as reviewed, with a note."),
+    "export.csv":          ("Export", "Download CSV", "Export daily figures and anomalies."),
+    "data.view":           ("Data", "View imports and data quality", "See upload history, validation results and gaps."),
+    "data.upload":         ("Data", "Upload meter files", "Upload smart-meter CSV files."),
+    "meters.view":         ("Data", "View meters", "See the meter list."),
+    "meters.edit":         ("Data", "Edit meters", "Rename meters and choose which count towards the building total."),
+    "admin.settings":      ("Administration", "Change settings", "Edit thresholds and options in Admin > Settings."),
+    "admin.users":         ("Administration", "Manage users", "Create, disable and reset users."),
+    "admin.roles":         ("Administration", "Manage roles", "Edit what each role can do."),
+    "admin.audit":         ("Administration", "View audit log", "See who did what and when."),
+    "admin.system":        ("Administration", "System tools", "Re-run analysis, view system status, read the maintenance guide."),
+}
+ALL = list(PERMISSIONS)
+
+DEFAULT_ROLES: dict[str, dict] = {
+    "admin": {"label": "Administrator", "description": "Full control, including users, roles and settings.", "locked": 1, "perms": ALL},
+    "analyst": {"label": "Facilities analyst", "description": "Uploads data, reviews and acknowledges anomalies, generates summaries.",
+                "locked": 0, "perms": ["dashboard.view", "summaries.view", "summaries.details", "summaries.generate", "anomalies.view",
+                                       "anomalies.acknowledge", "export.csv", "data.view", "data.upload", "meters.view", "meters.edit"]},
+    "viewer": {"label": "Viewer", "description": "Read-only: daily reports, summaries and anomalies.", "locked": 0,
+               "perms": ["dashboard.view", "summaries.view", "anomalies.view", "export.csv"]},
+}
+
+
+def seed_roles(conn: sqlite3.Connection, reset: bool = False) -> None:
+    """Create the built-in roles if absent.  ``reset=True`` restores their default permissions."""
+    with conn:
+        for name, r in DEFAULT_ROLES.items():
+            exists = conn.execute("SELECT 1 FROM roles WHERE name=?", (name,)).fetchone()
+            if not exists:
+                conn.execute("INSERT INTO roles(name,label,description,builtin,locked) VALUES(?,?,?,1,?)",
+                             (name, r["label"], r["description"], r["locked"]))
+            if not exists or reset or r["locked"]:
+                conn.execute("DELETE FROM role_permissions WHERE role=?", (name,))
+                conn.executemany("INSERT INTO role_permissions(role,permission) VALUES(?,?)", [(name, p) for p in r["perms"]])
+
+
+def role_perms(conn: sqlite3.Connection, role: str) -> set[str]:
+    perms = {r["permission"] for r in conn.execute("SELECT permission FROM role_permissions WHERE role=?", (role,))}
+    return perms & set(ALL)
+
+
+# --------------------------------------------------------------------------- passwords
+_N, _R, _P = 2 ** 14, 8, 1
+
+
+def hash_password(pw: str) -> str:
+    salt = secrets.token_bytes(16)
+    h = hashlib.scrypt(pw.encode(), salt=salt, n=_N, r=_R, p=_P, dklen=32)
+    return f"scrypt${_N}${_R}${_P}${salt.hex()}${h.hex()}"
+
+
+def check_password(pw: str, stored: str) -> bool:
+    try:
+        _, n, r, p, salt, h = stored.split("$")
+        calc = hashlib.scrypt(pw.encode(), salt=bytes.fromhex(salt), n=int(n), r=int(r), p=int(p), dklen=32)
+        return hmac.compare_digest(calc.hex(), h)
+    except (ValueError, TypeError):
+        return False
+
+
+def password_problems(pw: str, s: Settings, username: str = "") -> list[str]:
+    out = []
+    n = s["web.min_password_length"]
+    if len(pw) < n:
+        out.append(f"Use at least {n} characters.")
+    if username and username.lower() in pw.lower():
+        out.append("The password must not contain the username.")
+    if pw.lower() in {"password", "password123", "admin", "letmein", "qwerty"} or len(set(pw)) < 5:
+        out.append("That password is too easy to guess.")
+    return out
+
+
+def generate_password() -> str:
+    alphabet = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    return "".join(secrets.choice(alphabet) for _ in range(16))
+
+
+# --------------------------------------------------------------------------- users
+def create_user(conn: sqlite3.Connection, username: str, display: str, password: str, role: str,
+                must_change: bool = True) -> int:
+    username = username.strip().lower()
+    cur = conn.execute("INSERT INTO users(username,display_name,password_hash,role,must_change,created_at) VALUES(?,?,?,?,?,?)",
+                       (username, display.strip() or username, hash_password(password), role, int(must_change), now_iso()))
+    conn.commit()
+    return cur.lastrowid
+
+
+def authenticate(conn: sqlite3.Connection, s: Settings, username: str, password: str, ip: str | None = None):
+    """Return (user_row, error).  Counts failures and locks the account after too many."""
+    u = conn.execute("SELECT * FROM users WHERE username=?", (username.strip().lower(),)).fetchone()
+    if u is None:
+        hash_password("x")          # keep timing similar for unknown names
+        audit(conn, username[:60] or "-", "login_failed", detail="unknown user", ip=ip)
+        conn.commit()
+        return None, "Incorrect username or password."
+    now = datetime.now(timezone.utc)
+    if u["locked_until"] and datetime.strptime(u["locked_until"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) > now:
+        audit(conn, u["username"], "login_blocked", detail="account locked", ip=ip)
+        conn.commit()
+        return None, "This account is temporarily locked after repeated failed sign-ins. Try again later or ask an administrator."
+    if not u["active"]:
+        audit(conn, u["username"], "login_blocked", detail="account disabled", ip=ip)
+        conn.commit()
+        return None, "This account is disabled. Ask an administrator."
+    if not check_password(password, u["password_hash"]):
+        n = u["failed_count"] + 1
+        locked = None
+        if n >= s["web.lockout_attempts"]:
+            locked = (now + timedelta(minutes=s["web.lockout_minutes"])).strftime("%Y-%m-%dT%H:%M:%SZ")
+            n = 0
+        conn.execute("UPDATE users SET failed_count=?, locked_until=? WHERE id=?", (n, locked, u["id"]))
+        audit(conn, u["username"], "login_failed", detail="bad password" + ("; account locked" if locked else ""), ip=ip)
+        conn.commit()
+        return None, "Incorrect username or password."
+    conn.execute("UPDATE users SET failed_count=0, locked_until=NULL, last_login=? WHERE id=?", (now_iso(), u["id"]))
+    audit(conn, u["username"], "login", ip=ip)
+    conn.commit()
+    return u, None
+
+
+def active_admin_count(conn: sqlite3.Connection, excluding: int | None = None) -> int:
+    q = "SELECT COUNT(*) c FROM users WHERE role='admin' AND active=1" + (" AND id!=?" if excluding else "")
+    return conn.execute(q, (excluding,) if excluding else ()).fetchone()["c"]

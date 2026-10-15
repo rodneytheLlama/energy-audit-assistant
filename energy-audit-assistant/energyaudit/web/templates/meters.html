@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% from "_m.html" import csrf with context %}{% block title %}Meters{% endblock %}{% block content %}
+<h1>Meters</h1>
+<p class="lede">Choose which meters add up to the building total. A sub-meter that measures part of what the main meter already measures should be left out, otherwise energy is counted twice.</p>
+{% if can('meters.edit') %}{% for m in rows %}<form id="mf-{{ loop.index }}" method="post">{{ csrf() }}<input type="hidden" name="meter_id" value="{{ m.meter_id }}"></form>{% endfor %}{% endif %}
+<div class="table-wrap"><table><thead><tr><th>Meter</th><th>Name shown</th><th>Counts towards total</th><th class="r">Readings</th><th>From</th><th>To</th>{% if can('meters.edit') %}<th></th>{% endif %}</tr></thead><tbody>
+{% for m in rows %}<tr><td class="num">{{ m.meter_id }}</td>
+{% if can('meters.edit') %}
+<td><input form="mf-{{ loop.index }}" name="label" value="{{ m.label }}" maxlength="80" aria-label="Name for {{ m.meter_id }}"></td>
+<td><label class="check"><input form="mf-{{ loop.index }}" type="checkbox" name="include" value="1"{% if m.include_in_total %} checked{% endif %}> Yes</label></td>
+{% else %}<td>{{ m.label }}</td><td>{{ 'Yes' if m.include_in_total else 'No' }}</td>{% endif %}
+<td class="r num">{{ m.n|num(0) }}</td><td>{{ m.first_day|shortdate if m.first_day else '–' }}</td><td>{{ m.last_day|shortdate if m.last_day else '–' }}</td>
+{% if can('meters.edit') %}<td><button form="mf-{{ loop.index }}" class="btn small">Save</button></td>{% endif %}</tr>{% endfor %}</tbody></table></div>
+{% endblock %}

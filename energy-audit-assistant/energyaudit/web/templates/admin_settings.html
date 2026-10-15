@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% from "_m.html" import csrf with context %}{% block title %}Settings{% endblock %}{% block content %}
+<h1>Administration</h1>{% include "_admin_nav.html" %}
+<p class="lede">Thresholds and options you can change here. A value changed here wins over <code>config/settings.toml</code>; tick “use file value” to go back. Past days keep their old flags until you re-run the analysis (Admin &gt; System).</p>
+{% if errors %}<ul class="flash warn" role="alert">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+<form method="post">{{ csrf() }}
+{% for grp, specs in groups.items() %}
+<section class="panel"><h2>{{ grp }}</h2>
+{% for s in specs %}{% set cur = form_vals.get(s.key, S[s.key]) %}
+<div class="setting"><div class="setting-main">
+  <label for="v-{{ s.key }}">{{ s.label }}</label><span class="hint">{{ s.help }}</span>
+  <span class="hint key"><code>{{ s.key }}</code> · file value: {{ base[s.key] if base[s.key] != '' else '(empty)' }}{% if s.min is not none and s.max is not none %} · allowed {{ '%g' % s.min }}–{{ '%g' % s.max }}{% endif %}</span></div>
+  <div class="setting-ctl">
+  {% if s.type == 'bool' %}<input id="v-{{ s.key }}" type="checkbox" name="v__{{ s.key }}" value="1"{% if cur in (true, 'true', '1') %} checked{% endif %}>
+  {% elif s.type == 'choice' %}<select id="v-{{ s.key }}" name="v__{{ s.key }}">{% for c in s.choices %}<option value="{{ c }}"{% if c|string == cur|string %} selected{% endif %}>{{ c }}</option>{% endfor %}</select>
+  {% elif s.type in ('int','float') %}<input id="v-{{ s.key }}" type="number" step="{{ 'any' if s.type == 'float' else 1 }}" name="v__{{ s.key }}" value="{{ cur }}">
+  {% else %}<input id="v-{{ s.key }}" name="v__{{ s.key }}" value="{{ cur }}">{% endif %}
+  {% if s.unit %}<span class="unit">{{ s.unit }}</span>{% endif %}
+  {% if s.key in over %}<label class="check small"><input type="checkbox" name="reset__{{ s.key }}" value="1"> use file value</label>{% endif %}
+  </div></div>{% endfor %}</section>{% endfor %}
+<p><button class="btn primary">Save changes</button></p></form>
+<details class="why"><summary>Settings that can only be changed in the settings file</summary>
+<div class="table-wrap"><table class="compact"><thead><tr><th>Setting</th><th>Now</th><th>Why it is file-only</th></tr></thead><tbody>
+{% for s in fixed %}<tr><td><code>{{ s.key }}</code><span class="sub">{{ s.help }}</span></td><td>{{ base[s.key] if base[s.key] != '' else '(empty)' }}</td><td class="muted">{{ 'Changes how files are read or how the server runs; needs a restart or a re-import.' }}</td></tr>{% endfor %}</tbody></table></div></details>
+{% endblock %}

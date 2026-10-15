@@ -4,4 +4,3 @@ __pycache__/
 instance/
 .pytest_cache/
 eval/results/reader_study/
-energy-audit-assistant/

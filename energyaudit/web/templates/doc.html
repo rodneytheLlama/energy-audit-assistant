@@ -1,7 +1,0 @@
-{% extends "base.html" %}{% block title %}{{ title }}{% endblock %}{% block content %}
-{# PAGE: shows a Markdown document (help or maintenance guide) rendered to HTML, with a table of contents on the side. #}
-<div class="doc">
-  <aside class="toc" aria-label="On this page"><strong>On this page</strong><ul>{% for lvl, sid, t in toc %}<li class="l{{ lvl }}"><a href="#{{ sid }}">{{ t }}</a></li>{% endfor %}</ul></aside>
-  <article class="prose">{{ html }}</article>
-</div>
-{% endblock %}

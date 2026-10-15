@@ -1,0 +1,8 @@
+<nav class="tabs" aria-label="Administration">
+  {% if can('admin.system') %}<a href="{{ url_for('admin_home') }}"{% if request.endpoint == 'admin_home' %} aria-current="true"{% endif %}>System</a>{% endif %}
+  {% if can('admin.users') %}<a href="{{ url_for('admin_users') }}"{% if request.endpoint == 'admin_users' %} aria-current="true"{% endif %}>Users</a>{% endif %}
+  {% if can('admin.roles') %}<a href="{{ url_for('admin_roles') }}"{% if request.endpoint == 'admin_roles' %} aria-current="true"{% endif %}>Roles &amp; permissions</a>{% endif %}
+  {% if can('admin.settings') %}<a href="{{ url_for('admin_settings') }}"{% if request.endpoint == 'admin_settings' %} aria-current="true"{% endif %}>Settings</a>{% endif %}
+  {% if can('admin.audit') %}<a href="{{ url_for('admin_audit') }}"{% if request.endpoint == 'admin_audit' %} aria-current="true"{% endif %}>Audit log</a>{% endif %}
+  {% if can('admin.system') %}<a href="{{ url_for('admin_guide') }}"{% if request.endpoint == 'admin_guide' %} aria-current="true"{% endif %}>Maintenance guide</a>{% endif %}
+</nav>
