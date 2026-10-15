@@ -1,0 +1,101 @@
+# =============================================================================
+#  Energy Audit Assistant - deployment settings
+#  Edit this file, then restart the application.  Every key is documented in
+#  docs/SETTINGS.md.  Thresholds marked "editable in the admin console" can also be
+#  changed from Admin > Settings without touching this file (those changes are
+#  stored in the database and win over this file).
+# =============================================================================
+
+[building]
+organisation = "Example University"          # [fill in] your institution
+name         = "Science & Engineering Building"   # [fill in] the building
+timezone     = "UTC"                         # e.g. "Europe/London"; then run: python -m energyaudit rebuild
+
+[data]
+interval_minutes = 15                        # reading interval of the meters
+timestamp_marks  = "start"                   # does the CSV timestamp mark the interval "start" or "end"?
+default_unit     = "kW"                      # used when the CSV has no unit column
+max_plausible_kw = 10000
+allow_negative   = false
+duplicate_policy = "keep_first"
+on_db_conflict   = "replace"
+snap_tolerance_seconds = 60
+min_coverage_pct = 90
+
+[csv]
+# Map the supplier's column names here if they differ.
+col_timestamp = "timestamp"
+col_meter     = "meter_id"
+col_value     = "value"
+col_unit      = "unit"
+timestamp_format = ""                        # empty = ISO 8601; or e.g. "%d/%m/%Y %H:%M"
+delimiter     = "auto"
+decimal       = "."
+max_upload_mb = 20
+
+[analysis]
+baseline_days     = 28
+min_baseline_days = 5
+weekend_days      = "5,6"                    # 0 = Monday ... 6 = Sunday
+holidays          = ""                       # e.g. "2026-12-25, 2026-12-28"
+night_start       = "00:00"
+night_end         = "05:00"
+
+[anomaly]
+daily_high_warn      = 1.25
+daily_high_critical  = 1.50
+daily_low_warn       = 0.60
+daily_low_critical   = 0.30
+peak_high_warn       = 1.20
+peak_high_critical   = 1.40
+peak_kw_limit        = 0                     # 0 = off.  Set to your supply capacity / tariff threshold.
+spike_warn           = 2.0
+spike_critical       = 3.0
+spike_min_excess_kw  = 15
+spike_min_intervals  = 2
+baseload_warn        = 1.30
+baseload_critical    = 1.60
+flatline_intervals   = 8
+flatline_ignore_below_kw = 0.5
+
+[summary]
+provider = "auto"                            # auto | claude | template | simulated
+model    = "claude-sonnet-5-5"
+max_attempts = 3
+fallback_to_template = true
+auto_generate = true
+auto_generate_max_days = 3
+style_notes = ""
+# The API key is NEVER stored here. Set the environment variable ANTHROPIC_API_KEY.
+
+[web]
+host = "127.0.0.1"
+port = 8080
+session_hours = 8
+secure_cookies = false                       # set true when served over HTTPS
+lockout_attempts = 5
+lockout_minutes = 10
+min_password_length = 10
+
+[paths]
+database = "instance/audit.db"
+uploads  = "instance/uploads"
+
+# ---- Meters ------------------------------------------------------------------
+# Optional: friendly names, and whether a meter counts towards the BUILDING TOTAL.
+# Sub-meters (which measure part of what the main meter already measures) must be
+# set to include_in_total = false, otherwise energy is double-counted.
+[meters]
+default_include = true
+
+[meters.MAIN-01]
+label = "Main incomer"
+include_in_total = true
+
+[meters.HVAC-01]
+label = "HVAC plant"
+include_in_total = false
+
+[meters.LIGHT-01]
+label = "Lighting circuits"
+include_in_total = false

@@ -1,0 +1,13 @@
+{% macro pill(level) -%}
+{%- if level == 'critical' or level == 'alert' -%}
+<span class="pill critical"><svg width="12" height="12" viewBox="-6 -6 12 12" aria-hidden="true"><path d="M0,-5.5 l5.5,5.5 l-5.5,5.5 l-5.5,-5.5 z"/></svg>{{ 'Critical' if level == 'critical' else 'Alert' }}</span>
+{%- elif level == 'warning' or level == 'attention' -%}
+<span class="pill warning"><svg width="12" height="12" viewBox="-6 -6 12 12" aria-hidden="true"><path d="M0,-5.5 l6,10.5 l-12,0 z"/></svg>{{ 'Warning' if level == 'warning' else 'Review' }}</span>
+{%- else -%}
+<span class="pill good"><svg width="12" height="12" viewBox="-6 -6 12 12" aria-hidden="true"><circle r="5"/></svg>Normal</span>
+{%- endif -%}
+{%- endmacro %}
+{% macro csrf() %}<input type="hidden" name="_csrf" value="{{ csrf_token() }}">{% endmacro %}
+{% macro rule_title(rule) -%}
+{{ {'daily_energy_high':'Daily energy high','daily_energy_low':'Daily energy low','peak_demand_high':'Peak demand high','peak_limit_exceeded':'Demand limit exceeded','interval_spike':'Demand spike','night_baseload_high':'Overnight baseload high','flatline':'Possible stuck meter','low_coverage':'Incomplete data'}.get(rule, rule) }}
+{%- endmacro %}

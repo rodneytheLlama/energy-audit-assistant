@@ -1,0 +1,79 @@
+"""The fact sheet: every figure a summary may mention, taken from the database.
+
+Writers receive this dict and nothing else.  Each figure has a stable key, a numeric value
+(rounded to display precision) and a ready-made text form, so a writer can copy rather than compute.
+"""
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+
+from .. import fmt
+from ..analysis import BUILDING
+from ..settings import Settings
+
+# key -> (label, unit, decimals)
+FIGURES: dict[str, tuple[str, str, int]] = {
+    "total_kwh": ("Energy used", "kWh", 1),
+    "baseline_kwh": ("Typical energy for this kind of day", "kWh", 1),
+    "delta_kwh": ("Difference from typical", "kWh", 1),
+    "vs_baseline_pct": ("Difference from typical", "%", 1),
+    "peak_kw": ("Peak demand", "kW", 1),
+    "baseline_peak_kw": ("Typical peak demand", "kW", 1),
+    "avg_kw": ("Average demand", "kW", 1),
+    "load_factor_pct": ("Load factor", "%", 1),
+    "night_baseload_kw": ("Overnight baseload", "kW", 1),
+    "baseline_baseload_kw": ("Typical overnight baseload", "kW", 1),
+    "coverage_pct": ("Data coverage", "%", 1),
+}
+
+
+def _r(x, d=1):
+    return None if x is None else round(float(x), d)
+
+
+def build_facts(conn: sqlite3.Connection, settings: Settings, day: str) -> dict | None:
+    row = conn.execute("SELECT * FROM daily_metrics WHERE day=? AND scope=?", (day, BUILDING)).fetchone()
+    if row is None:
+        return None
+    d = date.fromisoformat(day)
+    figures: dict[str, dict] = {}
+    for key, (label, unit, dec) in FIGURES.items():
+        col = key if key in row.keys() else None
+        v = row[col] if col else None
+        if key == "baseline_baseload_kw":
+            v = row["baseline_baseload_kw"]
+        if v is None:
+            continue
+        if key in ("delta_kwh", "vs_baseline_pct"):
+            v = float(v)
+        figures[key] = {"label": label, "unit": unit, "value": _r(v, dec), "text": fmt.num(abs(v) if key in ("delta_kwh", "vs_baseline_pct") else v, dec),
+                        "direction": ("above" if v > 0 else "below" if v < 0 else "level") if key in ("delta_kwh", "vs_baseline_pct") else None}
+    anomalies = []
+    for a in conn.execute("""SELECT a.*, m.label AS meter_label FROM anomalies a LEFT JOIN meters m ON m.meter_id=a.scope
+                             WHERE a.day=? ORDER BY CASE a.severity WHEN 'critical' THEN 0 ELSE 1 END, a.start_ts_utc""", (day,)):
+        anomalies.append({
+            "id": a["id"], "rule": a["rule"], "severity": a["severity"], "category": a["category"],
+            "scope": "Building total" if a["scope"] == BUILDING else (a["meter_label"] or a["scope"]),
+            "all_day": bool(a["all_day"]), "from": a["start_local"], "to": a["end_local"],
+            "duration_hours": fmt.hours_text(a["duration_hours"]),
+            "observed": _r(a["observed"]), "expected": _r(a["expected"]), "deviation_pct": _r(abs(a["deviation_pct"])) if a["deviation_pct"] is not None else None,
+            "unit": a["unit"], "message": a["message"]})
+    meters = []
+    for m in conn.execute("""SELECT d.scope, d.total_kwh, d.peak_kw, d.coverage_pct, m.label, m.include_in_total FROM daily_metrics d
+                             JOIN meters m ON m.meter_id=d.scope WHERE d.day=? ORDER BY d.scope""", (day,)):
+        meters.append({"meter": m["label"], "counts_towards_total": bool(m["include_in_total"]),
+                       "total_kwh": _r(m["total_kwh"]), "peak_kw": _r(m["peak_kw"]), "coverage_pct": _r(m["coverage_pct"])})
+    gaps = conn.execute("SELECT COUNT(*) n, COALESCE(SUM(intervals),0) s FROM data_gaps WHERE day=?", (day,)).fetchone()
+    counts = {"critical": sum(a["severity"] == "critical" for a in anomalies), "warning": sum(a["severity"] == "warning" for a in anomalies)}
+    status = "alert" if counts["critical"] else "attention" if counts["warning"] else "normal"
+    return {
+        "day": day, "date_text": fmt.long_date(d), "building": settings["building.name"], "day_type": row["day_type"],
+        "status": status, "peak_time": row["peak_time_local"], "baseline_days_used": row["baseline_days_used"],
+        "has_baseline": row["baseline_kwh"] is not None,
+        "figures": figures, "anomalies": anomalies, "meters": meters,
+        "counts": {"critical": counts["critical"], "warning": counts["warning"], "anomalies": len(anomalies),
+                   "gap_periods": gaps["n"], "missing_intervals": gaps["s"],
+                   "intervals_present": row["intervals_present"], "intervals_expected": row["intervals_expected"]},
+        "computed_at": row["computed_at"],
+    }

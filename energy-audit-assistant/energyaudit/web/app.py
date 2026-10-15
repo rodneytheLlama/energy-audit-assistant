@@ -1,0 +1,704 @@
+"""Flask application: role-based web interface.
+
+Every route declares the permission it needs with ``@need(...)``.  Permissions are held by roles and
+edited by an administrator in the browser (Admin > Roles & permissions).
+"""
+from __future__ import annotations
+
+import json
+import re
+import secrets
+import sqlite3
+import tempfile
+from datetime import date, datetime, timedelta, timezone
+from functools import wraps
+from pathlib import Path
+
+from flask import (Flask, Response, abort, flash, g, redirect, render_template, request, send_file, session, url_for)
+from markupsafe import Markup
+
+from .. import auth, charts, fmt, reports
+from ..analysis import BUILDING, analyse_all, analyse_days, days_to_refresh
+from ..db import Ctx, audit, now_iso
+from ..ingest import import_csv
+from ..settings import SECTIONS, SPECS, SPEC_BY_KEY, SettingError, coerce, cross_check
+from ..summary.engine import generate_summary
+from ..summary.providers import ClaudeProvider, make_provider
+from . import md
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+SLUG_RE = re.compile(r"^[a-z][a-z0-9_-]{1,30}$")
+USER_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,38}$")
+
+
+def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flask:
+    ctx = ctx or Ctx.load(config)
+    app = Flask(__name__, static_folder=str(Path(__file__).parent / "static"), template_folder=str(Path(__file__).parent / "templates"))
+    app.config["CTX"] = ctx
+    base = ctx.base
+    inst = ctx.db_path.parent
+    inst.mkdir(parents=True, exist_ok=True)
+    key_file = inst / "secret_key"
+    if not key_file.exists():
+        key_file.write_text(secrets.token_hex(32))
+        try:
+            key_file.chmod(0o600)
+        except OSError:
+            pass
+    app.secret_key = key_file.read_text().strip()
+    app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=bool(base["web.secure_cookies"]),
+                      PERMANENT_SESSION_LIFETIME=timedelta(hours=base["web.session_hours"]),
+                      MAX_CONTENT_LENGTH=int(base["csv.max_upload_mb"]) * 1024 * 1024 * 6)
+    ctx.connect().close()            # create schema + roles on first start
+
+    # ------------------------------------------------------------------ request plumbing
+    @app.before_request
+    def _open():
+        g.conn = ctx.connect()
+        g.s = ctx.settings(g.conn)
+        g.user, g.perms = None, set()
+        uid = session.get("uid")
+        if uid:
+            u = g.conn.execute("SELECT * FROM users WHERE id=? AND active=1", (uid,)).fetchone()
+            if u is not None:
+                g.user, g.perms = u, auth.role_perms(g.conn, u["role"])
+            else:
+                session.clear()
+        if request.method == "POST":
+            tok = session.get("csrf")
+            sent = request.form.get("_csrf") or request.headers.get("X-CSRF-Token")
+            if not tok or not sent or not secrets.compare_digest(tok, sent):
+                abort(400, "The form expired. Go back, reload the page and try again.")
+
+    @app.teardown_request
+    def _close(exc):
+        conn = g.pop("conn", None)
+        if conn is not None:
+            conn.close()
+
+    @app.after_request
+    def _headers(resp):
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["Referrer-Policy"] = "same-origin"
+        resp.headers["Content-Security-Policy"] = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+                                                   "frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+        if request.endpoint != "static":
+            resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    def csrf_token() -> str:
+        if "csrf" not in session:
+            session["csrf"] = secrets.token_hex(16)
+        return session["csrf"]
+
+    @app.context_processor
+    def _ctx():
+        def can(p: str) -> bool:
+            return p in g.perms
+        return {"csrf_token": csrf_token, "can": can, "user": g.user, "S": g.s, "fmt": fmt,
+                "brand": g.s["building.name"], "org": g.s["building.organisation"]}
+
+    app.jinja_env.filters.update({
+        "kwh": fmt.kwh, "kw": fmt.kw, "pct": fmt.pct, "num": lambda v, d=1: fmt.num(v, d),
+        "longdate": lambda d: fmt.long_date(date.fromisoformat(d) if isinstance(d, str) else d),
+        "shortdate": lambda d: (lambda x: f"{x.day} {x.strftime('%b %Y')}")(date.fromisoformat(d) if isinstance(d, str) else d),
+        "stamp": lambda ts: (datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone(g.s.tz).strftime("%d %b %Y, %H:%M")
+                             if ts else "never"),
+        "fromjson": lambda t: json.loads(t),
+        "signed": lambda v, d=1: "" if v is None else f"{'+' if v > 0 else '−' if v < 0 else ''}{abs(v):,.{d}f}",
+    })
+
+    # ------------------------------------------------------------------ permission decorator
+    def need(*perms: str):
+        def deco(fn):
+            @wraps(fn)
+            def wrapper(*a, **k):
+                if g.user is None:
+                    return redirect(url_for("login", next=request.full_path.rstrip("?")))
+                if g.user["must_change"] and request.endpoint not in ("account", "logout"):
+                    return redirect(url_for("account"))
+                missing = [p for p in perms if p not in g.perms]
+                if missing:
+                    audit(g.conn, g.user["username"], "access_denied", request.path, ",".join(missing), request.remote_addr)
+                    g.conn.commit()
+                    labels = ", ".join(auth.PERMISSIONS[p][1] for p in missing)
+                    return render_template("error.html", code=403, title="You don't have access to this page",
+                                           message=f"This page needs the permission “{labels}”. Ask an administrator if you should have it."), 403
+                return fn(*a, **k)
+            return wrapper
+        return deco
+
+    def log(action: str, target: str | None = None, detail=None) -> None:
+        audit(g.conn, g.user["username"] if g.user else "-", action, target, detail, request.remote_addr)
+
+    def valid_day(d: str) -> str:
+        if not DAY_RE.match(d):
+            abort(404)
+        try:
+            date.fromisoformat(d)
+        except ValueError:
+            abort(404)
+        return d
+
+    @app.errorhandler(400)
+    def _e400(e):
+        return render_template("error.html", code=400, title="That didn't work", message=getattr(e, "description", "Bad request.")), 400
+
+    @app.errorhandler(404)
+    def _e404(e):
+        return render_template("error.html", code=404, title="Page not found", message="There is nothing at this address."), 404
+
+    @app.errorhandler(413)
+    def _e413(e):
+        return render_template("error.html", code=413, title="File too large",
+                               message=f"Uploads are limited to {g.s['csv.max_upload_mb']} MB per file."), 413
+
+    # ------------------------------------------------------------------ sign in / out / account
+    def safe_next(n: str | None) -> str:
+        return n if n and n.startswith("/") and not n.startswith("//") else url_for("home")
+
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        if g.user:
+            return redirect(url_for("home"))
+        err = None
+        if request.method == "POST":
+            u, err = auth.authenticate(g.conn, g.s, request.form.get("username", ""), request.form.get("password", ""), request.remote_addr)
+            if u is not None:
+                session.clear()
+                session["csrf"] = secrets.token_hex(16)
+                session["uid"] = u["id"]
+                session.permanent = True
+                return redirect(safe_next(request.args.get("next")))
+        return render_template("login.html", error=err, next=request.args.get("next", ""))
+
+    @app.post("/logout")
+    def logout():
+        if g.user:
+            log("logout")
+            g.conn.commit()
+        session.clear()
+        return redirect(url_for("login"))
+
+    @app.route("/account", methods=["GET", "POST"])
+    def account():
+        if g.user is None:
+            return redirect(url_for("login"))
+        errs: list[str] = []
+        if request.method == "POST":
+            cur, new, conf = request.form.get("current", ""), request.form.get("new", ""), request.form.get("confirm", "")
+            if not auth.check_password(cur, g.user["password_hash"]):
+                errs.append("The current password is not correct.")
+            if new != conf:
+                errs.append("The new passwords do not match.")
+            errs += auth.password_problems(new, g.s, g.user["username"])
+            if new == cur:
+                errs.append("Choose a password you haven't used here before.")
+            if not errs:
+                g.conn.execute("UPDATE users SET password_hash=?, must_change=0 WHERE id=?", (auth.hash_password(new), g.user["id"]))
+                log("password_changed")
+                g.conn.commit()
+                flash("Password changed.", "ok")
+                return redirect(url_for("home"))
+        return render_template("account.html", errors=errs, forced=bool(g.user["must_change"]),
+                               role=g.conn.execute("SELECT label FROM roles WHERE name=?", (g.user["role"],)).fetchone()["label"])
+
+    # ------------------------------------------------------------------ daily report
+    def render_day(day: str):
+        scope = request.args.get("meter", BUILDING)
+        rep = reports.day_report(g.conn, g.s, day, scope)
+        if rep is None:
+            abort(404)
+        trend = reports.trend_rows(g.conn, day, int(request.args.get("span", 45)) if request.args.get("span", "45").isdigit() else 45)
+        profile = charts.profile_chart(rep["points"], rep["typical"], rep["bands"], rep["start"], rep["end"], g.s.tz, g.s.interval_seconds,
+                                       f"Demand on {fmt.long_date(rep['date'])}: {rep['scope_label']}")
+        trend_svg = charts.trend_chart(trend, day)
+        summ = rep["summary"] if "summaries.view" in g.perms else None
+        ids = {a["id"]: a for a in rep["anomalies"]}
+        return render_template("day.html", r=rep, profile=profile, trend=trend_svg, summ=summ, anomaly_by_id=ids,
+                               BUILDING=BUILDING, provider=("Claude" if make_provider(g.s).name == "claude" else "template"))
+
+    @app.get("/")
+    @need("dashboard.view")
+    def home():
+        d = reports.latest_day(g.conn)
+        if d is None:
+            return render_template("empty.html")
+        return render_day(d)
+
+    @app.get("/go")
+    @need("dashboard.view")
+    def go():
+        d = request.args.get("day", "")
+        return redirect(url_for("day_view", day=d) if DAY_RE.match(d) else url_for("home"))
+
+    @app.get("/day/<day>")
+    @need("dashboard.view")
+    def day_view(day):
+        return render_day(valid_day(day))
+
+    @app.post("/day/<day>/summary")
+    @need("summaries.generate")
+    def make_summary(day):
+        valid_day(day)
+        rec = generate_summary(g.conn, g.s, day, g.user["username"])
+        if rec is None:
+            abort(404)
+        log("summary_generated", day, {"provider": rec["provider"], "verified": bool(rec["verified"]), "attempts": rec["attempts"],
+                                       "fallback": bool(rec["fallback_used"])})
+        g.conn.commit()
+        if rec["verified"]:
+            flash(f"Summary written by {'the template' if rec['provider'] == 'template' else rec['provider']} and verified "
+                  f"({rec['n_numbers']} figures checked)." + (" The AI draft failed verification, so the template was used." if rec["fallback_used"] else ""), "ok")
+        else:
+            flash("The summary could not be verified, so it was not published. See Admin > System for details.", "warn")
+        return redirect(url_for("day_view", day=day) + "#summary")
+
+    @app.get("/history")
+    @need("dashboard.view")
+    def history():
+        end = reports.latest_day(g.conn)
+        if end is None:
+            return render_template("empty.html")
+        span = request.args.get("span", "60")
+        span = int(span) if span.isdigit() and 7 <= int(span) <= 400 else 60
+        rows = reports.trend_rows(g.conn, end, span)
+        return render_template("history.html", rows=list(reversed(rows)), chart=charts.trend_chart(rows, None), span=span)
+
+    # ------------------------------------------------------------------ anomalies
+    @app.get("/anomalies")
+    @need("anomalies.view")
+    def anomalies():
+        status = request.args.get("status", "open")
+        sev = request.args.get("severity", "all")
+        end = reports.latest_day(g.conn) or date.today().isoformat()
+        lo = request.args.get("from") or (date.fromisoformat(end) - timedelta(days=29)).isoformat()
+        hi = request.args.get("to") or end
+        if not (DAY_RE.match(lo) and DAY_RE.match(hi)):
+            lo, hi = (date.fromisoformat(end) - timedelta(days=29)).isoformat(), end
+        q = """SELECT a.*, COALESCE(m.label, CASE a.scope WHEN '__BUILDING__' THEN 'Building total' ELSE a.scope END) AS scope_label
+               FROM anomalies a LEFT JOIN meters m ON m.meter_id=a.scope WHERE a.day BETWEEN ? AND ?"""
+        args: list = [lo, hi]
+        if status in ("open", "acknowledged"):
+            q += " AND a.status=?"
+            args.append(status)
+        if sev in ("critical", "warning"):
+            q += " AND a.severity=?"
+            args.append(sev)
+        q += " ORDER BY a.day DESC, CASE a.severity WHEN 'critical' THEN 0 ELSE 1 END, a.start_ts_utc LIMIT 400"
+        rows = g.conn.execute(q, args).fetchall()
+        return render_template("anomalies.html", rows=rows, status=status, sev=sev, lo=lo, hi=hi)
+
+    @app.post("/anomalies/<int:aid>/ack")
+    @need("anomalies.acknowledge")
+    def ack(aid):
+        a = g.conn.execute("SELECT id, day, status FROM anomalies WHERE id=?", (aid,)).fetchone()
+        if a is None:
+            abort(404)
+        if request.form.get("action") == "reopen":
+            g.conn.execute("UPDATE anomalies SET status='open', ack_by=NULL, ack_at=NULL, ack_note=NULL WHERE id=?", (aid,))
+            log("anomaly_reopened", str(aid))
+        else:
+            note = request.form.get("note", "").strip()[:400]
+            g.conn.execute("UPDATE anomalies SET status='acknowledged', ack_by=?, ack_at=?, ack_note=? WHERE id=?", (g.user["username"], now_iso(), note, aid))
+            log("anomaly_acknowledged", str(aid), note)
+        g.conn.commit()
+        return redirect(request.form.get("back") if (request.form.get("back") or "").startswith("/") else url_for("anomalies"))
+
+    # ------------------------------------------------------------------ data: imports and quality
+    @app.get("/data")
+    @need("data.view")
+    def data():
+        imps = g.conn.execute("SELECT * FROM imports ORDER BY id DESC LIMIT 40").fetchall()
+        span = g.conn.execute("SELECT MIN(day) a, MAX(day) b, COUNT(*) n FROM readings").fetchone()
+        return render_template("data.html", imports=imps, span=span)
+
+    @app.post("/data/upload")
+    @need("data.upload")
+    def upload():
+        files = [f for f in request.files.getlist("files") if f and f.filename]
+        if not files:
+            flash("Choose at least one CSV file.", "warn")
+            return redirect(url_for("data"))
+        dry = request.form.get("dry") == "1"
+        limit = int(g.s["csv.max_upload_mb"]) * 1024 * 1024
+        results, changed = [], set()
+        up_dir = g.s.path("paths.uploads")
+        for f in files:
+            raw = f.read(limit + 1)
+            name = Path(f.filename).name[:120]
+            if len(raw) > limit:
+                results.append({"name": name, "rep": None, "error": f"Larger than {g.s['csv.max_upload_mb']} MB; split the export into smaller files."})
+                continue
+            rep = import_csv(g.conn, g.s, raw, name, g.user["username"], dry_run=dry)
+            if rep.ok and not dry:
+                up_dir.mkdir(parents=True, exist_ok=True)
+                safe = re.sub(r"[^A-Za-z0-9._-]", "_", name)
+                (up_dir / f"{rep.import_id:05d}_{safe}").write_bytes(raw)
+                changed.update(rep.days_affected)
+            log("upload_checked" if dry else "upload", name, {"status": rep.status, "loaded": rep.rows_loaded, "replaced": rep.rows_replaced,
+                                                               "rejected": rep.rows_rejected, "import_id": rep.import_id})
+            results.append({"name": name, "rep": rep, "error": None})
+        g.conn.commit()
+        analysed, auto = [], []
+        if changed and not dry:
+            todo = days_to_refresh(g.conn, g.s, changed)
+            analysed = analyse_days(g.conn, g.s, todo)
+            if g.s["summary.auto_generate"] and "summaries.generate" in g.perms:
+                newest = sorted(changed, reverse=True)[:g.s["summary.auto_generate_max_days"]]
+                for d in sorted(newest):
+                    if g.conn.execute("SELECT 1 FROM daily_metrics WHERE day=? AND scope=?", (d, BUILDING)).fetchone():
+                        try:
+                            rec = generate_summary(g.conn, g.s, d, g.user["username"])
+                            if rec:
+                                auto.append((d, rec["provider"], bool(rec["verified"])))
+                        except Exception as exc:                     # never fail an upload because a summary failed
+                            log("summary_error", d, str(exc))
+                g.conn.commit()
+        return render_template("import_result.html", results=results, dry=dry, analysed=analysed, auto=auto, changed=sorted(changed))
+
+    @app.get("/data/import/<int:iid>")
+    @need("data.view")
+    def import_detail(iid):
+        imp = g.conn.execute("SELECT * FROM imports WHERE id=?", (iid,)).fetchone()
+        if imp is None:
+            abort(404)
+        issues = g.conn.execute("""SELECT * FROM import_issues WHERE import_id=? ORDER BY CASE severity WHEN 'error' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END,
+                                   kind, meter_id""", (iid,)).fetchall()
+        return render_template("import_detail.html", imp=imp, issues=issues)
+
+    @app.get("/data/quality")
+    @need("data.view")
+    def quality():
+        thr = g.s["data.min_coverage_pct"]
+        low = g.conn.execute("""SELECT d.day, d.scope, d.coverage_pct, d.intervals_present, d.intervals_expected, COALESCE(m.label, 'Building total') label
+                                FROM daily_metrics d LEFT JOIN meters m ON m.meter_id=d.scope
+                                WHERE d.coverage_pct < ? AND d.scope!=? ORDER BY d.day DESC LIMIT 100""", (thr, BUILDING)).fetchall()
+        gaps = g.conn.execute("""SELECT g.*, m.label FROM data_gaps g JOIN meters m ON m.meter_id=g.meter_id ORDER BY g.day DESC, g.meter_id LIMIT 100""").fetchall()
+        kinds = g.conn.execute("""SELECT kind, severity, SUM(count) n, COUNT(DISTINCT import_id) files FROM import_issues GROUP BY kind, severity
+                                  ORDER BY CASE severity WHEN 'error' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, n DESC""").fetchall()
+        return render_template("quality.html", low=low, gaps=gaps, kinds=kinds, thr=thr)
+
+    @app.route("/meters", methods=["GET", "POST"])
+    @need("meters.view")
+    def meters():
+        if request.method == "POST":
+            if "meters.edit" not in g.perms:
+                abort(403)
+            mid = request.form.get("meter_id", "")
+            m = g.conn.execute("SELECT * FROM meters WHERE meter_id=?", (mid,)).fetchone()
+            if m is None:
+                abort(404)
+            label = request.form.get("label", "").strip()[:80] or m["label"]
+            inc = 1 if request.form.get("include") == "1" else 0
+            g.conn.execute("UPDATE meters SET label=?, include_in_total=? WHERE meter_id=?", (label, inc, mid))
+            log("meter_edited", mid, {"label": [m["label"], label], "include_in_total": [m["include_in_total"], inc]})
+            g.conn.commit()
+            if inc != m["include_in_total"]:
+                analyse_all(g.conn, g.s)
+                flash("Meter updated. Building totals were recalculated for every day.", "ok")
+            else:
+                flash("Meter updated.", "ok")
+            return redirect(url_for("meters"))
+        rows = g.conn.execute("""SELECT m.*, (SELECT MIN(day) FROM readings r WHERE r.meter_id=m.meter_id) first_day,
+                                 (SELECT MAX(day) FROM readings r WHERE r.meter_id=m.meter_id) last_day,
+                                 (SELECT COUNT(*) FROM readings r WHERE r.meter_id=m.meter_id) n FROM meters m ORDER BY m.meter_id""").fetchall()
+        return render_template("meters.html", rows=rows)
+
+    # ------------------------------------------------------------------ exports
+    def span_args():
+        lo, hi = request.args.get("from"), request.args.get("to")
+        return (lo if lo and DAY_RE.match(lo) else None), (hi if hi and DAY_RE.match(hi) else None)
+
+    @app.get("/export/daily.csv")
+    @need("export.csv")
+    def export_daily():
+        lo, hi = span_args()
+        log("export", "daily.csv", {"from": lo, "to": hi})
+        g.conn.commit()
+        return Response(reports.daily_csv(g.conn, lo, hi), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=daily_figures.csv"})
+
+    @app.get("/export/anomalies.csv")
+    @need("export.csv")
+    def export_anomalies():
+        lo, hi = span_args()
+        log("export", "anomalies.csv", {"from": lo, "to": hi})
+        g.conn.commit()
+        return Response(reports.anomalies_csv(g.conn, lo, hi), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=anomalies.csv"})
+
+    # ------------------------------------------------------------------ help
+    def doc_page(fname: str, title: str):
+        p = ROOT / "docs" / fname
+        if not p.exists():
+            abort(404)
+        html, toc = md.render(p.read_text(encoding="utf-8"))
+        return render_template("doc.html", html=html, toc=toc, title=title)
+
+    @app.get("/help")
+    @need("dashboard.view")
+    def help_page():
+        return doc_page("USER_GUIDE.md", "User guide")
+
+    @app.get("/admin/guide")
+    @need("admin.system")
+    def admin_guide():
+        return doc_page("ADMIN_GUIDE.md", "Maintenance guide")
+
+    @app.get("/admin/settings-reference")
+    @need("admin.system")
+    def settings_reference():
+        return doc_page("SETTINGS.md", "Settings reference")
+
+    # ------------------------------------------------------------------ admin: overview / system
+    @app.get("/admin")
+    @need("admin.system")
+    def admin_home():
+        c = g.conn
+        stats = {
+            "readings": c.execute("SELECT COUNT(*) n FROM readings").fetchone()["n"],
+            "span": c.execute("SELECT MIN(day) a, MAX(day) b FROM readings").fetchone(),
+            "meters": c.execute("SELECT COUNT(*) n FROM meters").fetchone()["n"],
+            "imports": c.execute("SELECT COUNT(*) n FROM imports").fetchone()["n"],
+            "last_import": c.execute("SELECT * FROM imports ORDER BY id DESC LIMIT 1").fetchone(),
+            "users": c.execute("SELECT COUNT(*) n FROM users WHERE active=1").fetchone()["n"],
+            "open": c.execute("SELECT COUNT(*) n FROM anomalies WHERE status='open'").fetchone()["n"],
+            "db_mb": round(ctx.db_path.stat().st_size / 1e6, 1) if ctx.db_path.exists() else 0,
+            "unverified": c.execute("SELECT COUNT(*) n FROM summaries WHERE verified=0 AND mode='guarded'").fetchone()["n"],
+            "fallbacks": c.execute("SELECT COUNT(*) n FROM summaries WHERE fallback_used=1").fetchone()["n"],
+        }
+        prov = make_provider(g.s).name
+        overrides = c.execute("SELECT COUNT(*) n FROM settings_overrides").fetchone()["n"]
+        recent = c.execute("SELECT * FROM summaries ORDER BY id DESC LIMIT 12").fetchall()
+        return render_template("admin_home.html", st=stats, provider=prov, key_set=ClaudeProvider.available(), cfg=str(base.source or "built-in defaults"),
+                               overrides=overrides, recent=recent, db=str(ctx.db_path))
+
+    @app.post("/admin/reanalyse")
+    @need("admin.system")
+    def reanalyse():
+        done = analyse_all(g.conn, g.s)
+        log("reanalyse", None, {"days": len(done)})
+        g.conn.commit()
+        flash(f"Re-ran the analysis for {len(done)} days. Existing summaries for changed days are marked out of date.", "ok")
+        return redirect(url_for("admin_home"))
+
+    @app.get("/admin/backup")
+    @need("admin.system")
+    def backup():
+        tmp = Path(tempfile.mkdtemp()) / f"energy_audit_backup_{datetime.now().strftime('%Y%m%d_%H%M')}.db"
+        dst = sqlite3.connect(str(tmp))
+        g.conn.backup(dst)
+        dst.close()
+        log("backup_downloaded")
+        g.conn.commit()
+        return send_file(tmp, as_attachment=True, download_name=tmp.name)
+
+    # ------------------------------------------------------------------ admin: users
+    def users_page(new_creds=None):
+        users = g.conn.execute("SELECT u.*, r.label role_label FROM users u JOIN roles r ON r.name=u.role ORDER BY u.active DESC, u.username").fetchall()
+        roles = g.conn.execute("SELECT * FROM roles ORDER BY builtin DESC, name").fetchall()
+        return render_template("admin_users.html", users=users, roles=roles, creds=new_creds)
+
+    @app.get("/admin/users")
+    @need("admin.users")
+    def admin_users():
+        return users_page()
+
+    @app.post("/admin/users/create")
+    @need("admin.users")
+    def user_create():
+        username = request.form.get("username", "").strip().lower()
+        role = request.form.get("role", "")
+        if not USER_RE.match(username):
+            flash("Usernames use 2–39 lowercase letters, digits, dots, dashes or underscores.", "warn")
+            return redirect(url_for("admin_users"))
+        if g.conn.execute("SELECT 1 FROM roles WHERE name=?", (role,)).fetchone() is None:
+            abort(400, "Unknown role.")
+        if g.conn.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
+            flash(f"The username “{username}” is already taken.", "warn")
+            return redirect(url_for("admin_users"))
+        pw = auth.generate_password()
+        auth.create_user(g.conn, username, request.form.get("display", ""), pw, role, must_change=True)
+        log("user_created", username, {"role": role})
+        g.conn.commit()
+        return users_page({"username": username, "password": pw, "what": "created"})
+
+    @app.post("/admin/users/<int:uid>")
+    @need("admin.users")
+    def user_edit(uid):
+        u = g.conn.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+        if u is None:
+            abort(404)
+        act = request.form.get("action")
+        if act == "reset":
+            pw = auth.generate_password()
+            g.conn.execute("UPDATE users SET password_hash=?, must_change=1, failed_count=0, locked_until=NULL WHERE id=?", (auth.hash_password(pw), uid))
+            log("password_reset", u["username"])
+            g.conn.commit()
+            return users_page({"username": u["username"], "password": pw, "what": "reset"})
+        if act == "unlock":
+            g.conn.execute("UPDATE users SET failed_count=0, locked_until=NULL WHERE id=?", (uid,))
+            log("user_unlocked", u["username"])
+        elif act == "toggle":
+            if u["id"] == g.user["id"]:
+                flash("You cannot disable your own account.", "warn")
+            elif u["active"] and u["role"] == "admin" and auth.active_admin_count(g.conn, excluding=uid) == 0:
+                flash("At least one active administrator is required.", "warn")
+            else:
+                g.conn.execute("UPDATE users SET active=? WHERE id=?", (0 if u["active"] else 1, uid))
+                log("user_disabled" if u["active"] else "user_enabled", u["username"])
+        elif act == "save":
+            role = request.form.get("role", u["role"])
+            if g.conn.execute("SELECT 1 FROM roles WHERE name=?", (role,)).fetchone() is None:
+                abort(400, "Unknown role.")
+            if u["role"] == "admin" and role != "admin" and auth.active_admin_count(g.conn, excluding=uid) == 0:
+                flash("At least one active administrator is required.", "warn")
+            else:
+                disp = request.form.get("display", "").strip()[:80] or u["display_name"]
+                g.conn.execute("UPDATE users SET display_name=?, role=? WHERE id=?", (disp, role, uid))
+                log("user_edited", u["username"], {"role": [u["role"], role]})
+        g.conn.commit()
+        return redirect(url_for("admin_users"))
+
+    # ------------------------------------------------------------------ admin: roles & permissions
+    @app.route("/admin/roles", methods=["GET", "POST"])
+    @need("admin.roles")
+    def admin_roles():
+        c = g.conn
+        if request.method == "POST":
+            act = request.form.get("action")
+            if act == "save":
+                before = {r["name"]: auth.role_perms(c, r["name"]) for r in c.execute("SELECT name FROM roles")}
+                with c:
+                    for r in c.execute("SELECT name, locked FROM roles").fetchall():
+                        if r["locked"]:
+                            continue
+                        want = {p for p in auth.ALL if request.form.get(f"p__{r['name']}__{p}") == "1"}
+                        c.execute("DELETE FROM role_permissions WHERE role=?", (r["name"],))
+                        c.executemany("INSERT INTO role_permissions(role,permission) VALUES(?,?)", [(r["name"], p) for p in sorted(want)])
+                        if want != before[r["name"]]:
+                            audit(c, g.user["username"], "role_permissions_changed", r["name"],
+                                  {"added": sorted(want - before[r["name"]]), "removed": sorted(before[r["name"]] - want)}, request.remote_addr)
+                flash("Permissions saved. They apply the next time each person loads a page.", "ok")
+            elif act == "create":
+                name = request.form.get("name", "").strip().lower()
+                label = request.form.get("label", "").strip()[:60]
+                copy = request.form.get("copy", "viewer")
+                if not SLUG_RE.match(name) or not label:
+                    flash("Give the role a short lowercase name (letters, digits, dash) and a display label.", "warn")
+                elif c.execute("SELECT 1 FROM roles WHERE name=?", (name,)).fetchone():
+                    flash("A role with that name already exists.", "warn")
+                else:
+                    with c:
+                        c.execute("INSERT INTO roles(name,label,description,builtin,locked) VALUES(?,?,?,0,0)", (name, label, request.form.get("description", "")[:200]))
+                        c.executemany("INSERT INTO role_permissions(role,permission) SELECT ?, permission FROM role_permissions WHERE role=? AND permission=?",
+                                      [(name, copy, p) for p in auth.ALL])
+                    log("role_created", name, {"copied_from": copy})
+                    c.commit()
+                    flash(f"Role “{label}” created with the same permissions as “{copy}”. Adjust them below.", "ok")
+            elif act == "delete":
+                name = request.form.get("name", "")
+                r = c.execute("SELECT * FROM roles WHERE name=?", (name,)).fetchone()
+                if r is None or r["builtin"]:
+                    flash("Built-in roles cannot be deleted.", "warn")
+                elif c.execute("SELECT 1 FROM users WHERE role=?", (name,)).fetchone():
+                    flash("Move the users in this role to another role first.", "warn")
+                else:
+                    c.execute("DELETE FROM roles WHERE name=?", (name,))
+                    log("role_deleted", name)
+                    c.commit()
+                    flash("Role deleted.", "ok")
+            elif act == "reset":
+                auth.seed_roles(c, reset=True)
+                log("roles_reset_to_defaults")
+                c.commit()
+                flash("Built-in roles restored to their default permissions.", "ok")
+            return redirect(url_for("admin_roles"))
+        roles = c.execute("SELECT r.*, (SELECT COUNT(*) FROM users u WHERE u.role=r.name AND u.active=1) n FROM roles r ORDER BY r.builtin DESC, r.name").fetchall()
+        perms = {r["name"]: auth.role_perms(c, r["name"]) for r in roles}
+        groups: dict[str, list] = {}
+        for k, (grp, label, desc) in auth.PERMISSIONS.items():
+            groups.setdefault(grp, []).append((k, label, desc))
+        return render_template("admin_roles.html", roles=roles, perms=perms, groups=groups)
+
+    # ------------------------------------------------------------------ admin: settings
+    @app.route("/admin/settings", methods=["GET", "POST"])
+    @need("admin.settings")
+    def admin_settings():
+        c = g.conn
+        ui_specs = [s for s in SPECS if s.ui]
+        errors: list[str] = []
+        form_vals: dict[str, str] = {}
+        if request.method == "POST":
+            new: dict = {}
+            resets: set[str] = set()
+            for s in ui_specs:
+                if request.form.get(f"reset__{s.key}") == "1":
+                    resets.add(s.key)
+                    continue
+                raw = request.form.get(f"v__{s.key}")
+                if s.type == "bool":
+                    raw = "true" if request.form.get(f"v__{s.key}") == "1" else "false"
+                if raw is None:
+                    continue
+                form_vals[s.key] = raw
+                try:
+                    new[s.key] = coerce(s, raw)
+                except SettingError as e:
+                    errors.append(str(e))
+            if not errors:
+                merged = base.as_dict()
+                merged.update({k: v for k, v in new.items() if k not in resets})
+                errors += cross_check(merged)
+            if not errors:
+                cur_over = {r["key"]: json.loads(r["value_json"]) for r in c.execute("SELECT key, value_json FROM settings_overrides")}
+                changes = {}
+                with c:
+                    for s in ui_specs:
+                        k = s.key
+                        file_val = base[k]
+                        if k in resets or (k in new and new[k] == file_val):
+                            if k in cur_over:
+                                c.execute("DELETE FROM settings_overrides WHERE key=?", (k,))
+                                changes[k] = {"from": cur_over[k], "to": f"(file value {file_val})"}
+                        elif k in new and new[k] != g.s[k]:
+                            c.execute("INSERT INTO settings_overrides(key,value_json,updated_by,updated_at) VALUES(?,?,?,?) "
+                                      "ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_by=excluded.updated_by, updated_at=excluded.updated_at",
+                                      (k, json.dumps(new[k]), g.user["username"], now_iso()))
+                            changes[k] = {"from": g.s[k], "to": new[k]}
+                    if changes:
+                        audit(c, g.user["username"], "settings_changed", None, changes, request.remote_addr)
+                if changes:
+                    flash(f"Saved {len(changes)} change(s). Use “Re-run analysis” in Admin > System so past days use the new rules.", "ok")
+                else:
+                    flash("Nothing changed.", "ok")
+                return redirect(url_for("admin_settings"))
+        over = {r["key"]: dict(r) for r in c.execute("SELECT * FROM settings_overrides")}
+        groups: dict[str, list] = {}
+        for s in ui_specs:
+            groups.setdefault(s.group, []).append(s)
+        fixed = [s for s in SPECS if not s.ui]
+        return render_template("admin_settings.html", groups=groups, over=over, errors=errors, form_vals=form_vals, base=base, fixed=fixed)
+
+    # ------------------------------------------------------------------ admin: audit
+    @app.get("/admin/audit")
+    @need("admin.audit")
+    def admin_audit():
+        who, act = request.args.get("user", "").strip(), request.args.get("action", "").strip()
+        q, args = "SELECT * FROM audit_log WHERE 1=1", []
+        if who:
+            q += " AND username=?"
+            args.append(who)
+        if act:
+            q += " AND action=?"
+            args.append(act)
+        rows = g.conn.execute(q + " ORDER BY id DESC LIMIT 300", args).fetchall()
+        actions = [r["action"] for r in g.conn.execute("SELECT DISTINCT action FROM audit_log ORDER BY action")]
+        return render_template("admin_audit.html", rows=rows, who=who, act=act, actions=actions)
+
+    @app.get("/healthz")
+    def healthz():
+        return {"status": "ok"}
+
+    return app

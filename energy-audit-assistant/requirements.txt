@@ -1,0 +1,4 @@
+Flask>=3.0,<4
+pytest>=8
+# Optional, production web server (used automatically when installed):
+# waitress>=3
