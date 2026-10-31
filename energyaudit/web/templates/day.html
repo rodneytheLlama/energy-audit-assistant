@@ -5,6 +5,7 @@
 {% set sm = (r.scopes|selectattr('scope','equalto', r.scope)|list)[0] %}
 <div class="dayhead">
   <div>
+    <span class="eyebrow">Daily report</span>
     <h1>{{ r.date|longdate }}</h1>
     <p class="muted">{{ brand }} · {{ 'Weekend or holiday' if r.day_type == 'weekend' else 'Weekday' }} · compared with {{ m.baseline_days_used }} similar day{{ '' if m.baseline_days_used == 1 else 's' }}</p>
   </div>

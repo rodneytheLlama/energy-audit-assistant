@@ -1,6 +1,0 @@
-__pycache__/
-*.pyc
-.venv/
-instance/
-.pytest_cache/
-eval/results/reader_study/
