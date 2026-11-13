@@ -1,3 +1,4 @@
 {% extends "base.html" %}{% block content %}
+{# PAGE: friendly error screen (not found, forbidden...). It shows a title and a message and a way back home. #}
 <section class="narrow"><h1>{{ title }}</h1><p class="lede">{{ message }}</p><p><a class="btn" href="{{ url_for('home') }}">Back to the report</a></p></section>
 {% endblock %}

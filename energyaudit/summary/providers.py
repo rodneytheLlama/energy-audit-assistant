@@ -6,6 +6,10 @@ simulated  a stand-in that writes fluent prose and makes *seeded, realistic* num
            It exists so the verifier and the retry loop can be tested without an API key or cost.
            It is NOT evidence about any real model.
 """
+# WHERE THIS FITS: the WAITERS (station 6). A 'provider' is anything that can write the daily summary. All three
+# below do the same job: take the FACT SHEET (facts.py) and return a dict shaped like the fixed form (schema.py).
+# Because they all return the same shape, the rest of the system does not care which one wrote the text.
+# IMPORTANT: no writer is trusted. Whatever it returns is checked by verify.py before anyone sees it.
 from __future__ import annotations
 
 import json
@@ -34,19 +38,27 @@ class ProviderError(RuntimeError):
     pass
 
 
+# Fetch one figure from the fact sheet (value + ready-made text), or None if that figure does not exist today.
 def _fig(facts: dict, key: str) -> dict | None:
     return facts["figures"].get(key)
 
 
+# '1 warning' vs '2 warnings': a tiny helper so sentences read naturally.
 def _plural(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
 
 # =========================================================================== template
+# The FORM LETTER: fixed sentences with blanks filled from the fact sheet ('The building used [X] kWh...').
+# It cannot invent a number because it only pastes in numbers it was given, so it is both the safe fallback when
+# the AI fails and the 'control' we compare the AI against in the reader study.
 class TemplateProvider:
     name = "template"
     model = None
 
+    # Build each box of the form in turn: headline (depends on whether there are critical/warning flags),
+    # overview (energy, comparison with typical, peak, overnight baseload), key figures, a note per flag,
+    # data-quality sentence, and a de-duplicated list of suggested actions.
     def generate(self, facts: dict, settings: Settings, feedback: str | None = None, attempt: int = 1) -> ProviderResult:
         f = facts
         tot, pct, base = _fig(f, "total_kwh"), _fig(f, "vs_baseline_pct"), _fig(f, "baseline_kwh")
@@ -102,6 +114,10 @@ class TemplateProvider:
 
 
 # =========================================================================== claude
+# The instructions given to the real AI. The numbered rules are the heart of the 'no invented numbers' promise:
+# copy every number exactly, no calculating or rounding differently, no vague ratio words like 'double', cover
+# every critical flag, respect the direction of a difference. Even so, the AI is only ASKED to obey; verify.py
+# is what actually ENFORCES it.
 SYSTEM_PROMPT = """You write the daily energy report for the facilities team of a university building.
 
 You receive a FACT SHEET (JSON) computed from smart-meter data. Write the report by calling the submit_summary tool.
@@ -116,6 +132,10 @@ Rules that cannot be relaxed:
 """
 
 
+# The REAL AI writer. It sends the fact sheet to the Claude API over plain HTTPS (no extra library needed)
+# and FORCES the reply to come back through a 'tool call' whose input must match our form (SUMMARY_SCHEMA).
+# That is what 'structured output' means here: fixed, labelled boxes rather than free text.
+# Needs the ANTHROPIC_API_KEY environment variable; without it the system falls back to the template.
 class ClaudeProvider:
     name = "claude"
 
@@ -124,10 +144,14 @@ class ClaudeProvider:
         self.model = settings["summary.model"]
         self.key = os.environ.get("ANTHROPIC_API_KEY", "")
 
+    # Is an API key present? Used to decide whether 'auto' mode can use Claude.
     @staticmethod
     def available() -> bool:
         return bool(os.environ.get("ANTHROPIC_API_KEY"))
 
+    # Build the request (instructions + fact sheet, plus any feedback listing the previous attempt's mistakes),
+    # send it, and pull the structured summary out of the reply. Network or API problems are turned into a
+    # ProviderError so the engine can retry or fall back instead of crashing.
     def generate(self, facts: dict, settings: Settings, feedback: str | None = None, attempt: int = 1) -> ProviderResult:
         if not self.key:
             raise ProviderError("ANTHROPIC_API_KEY is not set.")
@@ -158,17 +182,26 @@ class ClaudeProvider:
 
 
 # =========================================================================== simulated
+# The PRACTICE DUMMY. It writes fluent sentences but deliberately makes realistic number mistakes (a drifted
+# figure, an invented saving, a swapped peak, a wrong status, a made-up flag...). Its purpose is to exercise
+# verify.py and the retry loop without an API key or cost. It tells us how good the CHECKER is; it says nothing
+# about how any real AI behaves. The mistakes are seeded, so results are repeatable.
 class SimulatedProvider:
     """Fluent but fallible.  ``error_rate`` is the chance that a first draft contains each kind of slip."""
     name = "simulated"
     model = "simulated-writer"
+    # The nine kinds of slip it can make, one per thing the verifier is supposed to catch.
     KINDS = ("drift", "derived", "invented", "swap", "wrong_status", "skip_critical", "ghost_flag", "false_complete", "direction")
 
+    # error_rate = chance of each slip on a first draft; fix_rate = chance it repairs a slip after seeing feedback;
+    # 'force' makes chosen slips happen every time (to measure the verifier slip by slip).
     def __init__(self, error_rate: float = 0.35, seed: int = 0, fix_rate: float = 0.85, force: tuple[str, ...] = ()):
         """``force`` makes the named slips happen every time on first drafts (used to measure the verifier slip by slip)."""
         self.error_rate, self.seed, self.fix_rate, self.force = error_rate, seed, fix_rate, tuple(force)
 
     def generate(self, facts: dict, settings: Settings, feedback: str | None = None, attempt: int = 1) -> ProviderResult:
+        # Randomness is derived from the day + seed, so the same day always tempts the writer the same way, and a
+        # retry sees the same temptations but may 'read the feedback' and fix them.
         rng = random.Random(zlib.crc32(f"{facts['day']}|{self.seed}".encode()))
         draws = {k: rng.random() for k in self.KINDS}           # fixed per day, so retries see the same temptations
         fixes = random.Random(zlib.crc32(f"{facts['day']}|{self.seed}|{attempt}".encode()))
@@ -235,6 +268,7 @@ class SimulatedProvider:
                               self.model, notes=sorted(active))
 
 
+# Pick the writer: 'auto' means Claude if a key exists, otherwise the template. 'simulated' is for tests only.
 def make_provider(settings: Settings, name: str | None = None):
     name = name or settings["summary.provider"]
     if name == "auto":

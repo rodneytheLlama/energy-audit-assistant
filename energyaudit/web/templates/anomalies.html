@@ -1,4 +1,5 @@
 {% extends "base.html" %}{% from "_m.html" import pill, csrf, rule_title with context %}{% block title %}Anomalies{% endblock %}{% block content %}
+{# PAGE: the list of flags (smoke-alarm alerts) with filters; analysts can mark each as reviewed with a note. #}
 <h1>Anomalies</h1>
 <form method="get" class="filters">
   <label>Show<select name="status"><option value="open"{% if status == 'open' %} selected{% endif %}>Not yet reviewed</option><option value="acknowledged"{% if status == 'acknowledged' %} selected{% endif %}>Reviewed</option><option value="all"{% if status == 'all' %} selected{% endif %}>All</option></select></label>

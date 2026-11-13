@@ -1,4 +1,5 @@
 {% extends "base.html" %}{% from "_m.html" import csrf with context %}{% block title %}Settings{% endblock %}{% block content %}
+{# PAGE: the Settings editor. It is generated from the one list of settings (SPECS) in settings.py, so every threshold shows its meaning, default and limits; errors from validation are listed at the top. #}
 <h1>Administration</h1>{% include "_admin_nav.html" %}
 <p class="lede">Thresholds and options you can change here. A value changed here wins over <code>config/settings.toml</code>; tick “use file value” to go back. Past days keep their old flags until you re-run the analysis (Admin &gt; System).</p>
 {% if errors %}<ul class="flash warn" role="alert">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}

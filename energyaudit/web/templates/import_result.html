@@ -1,4 +1,5 @@
 {% extends "base.html" %}{% block title %}Upload result{% endblock %}{% block content %}
+{# PAGE: what happened to the files just uploaded (or checked): per-file counts and every problem found, in plain words. #}
 <h1>{{ 'Check result' if dry else 'Upload result' }}</h1>
 {% if dry %}<p class="flash ok">Check only: nothing was saved.</p>{% endif %}
 {% for x in results %}

@@ -1,4 +1,5 @@
 {% extends "base.html" %}{% from "_m.html" import csrf with context %}{% block title %}Data{% endblock %}{% block content %}
+{# PAGE: Data > Uploads. Upload smart-meter CSVs (or just 'check' them without saving) and see past imports. #}
 <h1>Data</h1>
 <nav class="tabs" aria-label="Data pages"><a href="{{ url_for('data') }}" aria-current="true">Uploads</a><a href="{{ url_for('quality') }}">Data quality</a></nav>
 <p class="muted">{% if span.n %}{{ span.n|num(0) }} readings from {{ span.a|shortdate }} to {{ span.b|shortdate }}.{% else %}No readings stored yet.{% endif %}</p>

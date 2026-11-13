@@ -1,4 +1,5 @@
 {% extends "base.html" %}{% from "_m.html" import csrf with context %}{% block title %}Users{% endblock %}{% block content %}
+{# PAGE: manage users. A newly created user's temporary password is displayed ONCE in the highlighted box and never shown again. #}
 <h1>Administration</h1>{% include "_admin_nav.html" %}
 {% if creds %}<section class="panel secret" role="alert"><h2>Temporary password for {{ creds.username }}</h2>
   <p class="secretbox"><code>{{ creds.password }}</code></p>

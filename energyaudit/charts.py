@@ -4,6 +4,13 @@ Design rules (from the data-viz guidance): thin marks, one axis, recessive grid,
 status never by colour alone (shape + label), a native tooltip (<title>) on every point, and a table view
 elsewhere on the page for the same figures.
 """
+# WHERE THIS FITS: part of the DINING ROOM (station 7). The web pages ask this file for pictures.
+# Instead of using a charting library, we write the chart directly as SVG, which is just text describing
+# lines, rectangles and labels. Browsers draw it sharply at any size, and no extra software is needed.
+# WHAT GOES IN: lists of numbers (readings, daily totals) and flag information.
+# WHAT COMES OUT: a block of safe HTML/SVG (Markup) that the templates paste into the page.
+# HOW THE COLOURS WORK: shapes carry CSS class names (e.g. 'line actual'); static/app.css decides the actual
+# colours, so the charts follow light/dark mode automatically.
 from __future__ import annotations
 
 import math
@@ -15,6 +22,9 @@ from markupsafe import Markup
 from . import fmt
 
 
+# ---- Axis helpers ----
+# Pick a tidy top value for the y-axis (like 80 or 4,000 rather than 77.3) and a step size, so the grid
+# lines land on round numbers. Returns (top, step); there are always 4 steps.
 def _nice_max(v: float) -> tuple[float, float]:
     if v <= 0:
         return 1.0, 0.25
@@ -27,6 +37,8 @@ def _nice_max(v: float) -> tuple[float, float]:
     return step * 4, step
 
 
+# Draw the horizontal grid lines and their number labels down the left edge, plus the unit label (kW / kWh)
+# above the axis.
 def _yaxis(top: float, step: float, x0: float, x1: float, y0: float, y1: float, unit: str) -> str:
     out = []
     n = int(round(top / step))
@@ -40,9 +52,13 @@ def _yaxis(top: float, step: float, x0: float, x1: float, y0: float, y1: float, 
     return "".join(out)
 
 
+# ---- Chart 1: demand through one day ----
+# A line of kW against time of day, with the 'typical' line dashed behind it, shaded bands where a flag
+# applies, and a ring marking the peak. Every point also has an invisible hover area with a tooltip.
 def profile_chart(points: list[tuple[datetime, float]], typical: dict[str, float] | None, bands: list[dict],
                   day_start: datetime, day_end: datetime, tz, interval_s: int, title: str, unit: str = "kW") -> Markup:
     """Demand across one day.  ``bands`` = [{start, end, severity, label}] shaded under the line."""
+    # Canvas size and margins (Left, Right, Top, Bottom) in SVG units; the chart scales to fit the page.
     W, H = 760, 280
     L, R, T, B = 52, 16, 28, 36
     total_s = (day_end - day_start).total_seconds()
@@ -55,6 +71,8 @@ def profile_chart(points: list[tuple[datetime, float]], typical: dict[str, float
     vmax = max([k for _, k in points] + [k for _, k in typ_pts] + [1.0])
     top, step = _nice_max(vmax)
 
+    # X() and Y() convert a real value (a time, a kW figure) into a position on the canvas. Y is flipped because
+    # SVG counts downwards from the top.
     def X(t: datetime) -> float:
         return L + (W - L - R) * (t - day_start).total_seconds() / total_s
 
@@ -63,6 +81,8 @@ def profile_chart(points: list[tuple[datetime, float]], typical: dict[str, float
 
     parts = [f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="{escape(title)}">',
              f"<title>{escape(title)}</title>", _yaxis(top, step, L, W - R, T, H - B, unit)]
+    # The time labels along the bottom: one every 3 local hours (00:00, 03:00 ...). Using LOCAL time keeps
+    # clock-change days correct.
     # x ticks every 3 local hours
     t = day_start
     shown = set()
@@ -79,6 +99,8 @@ def profile_chart(points: list[tuple[datetime, float]], typical: dict[str, float
         parts.append(f'<rect class="band {b["severity"]}" x="{x0:.1f}" y="{T}" width="{x1 - x0:.1f}" height="{H - B - T}">'
                      f'<title>{escape(b["label"])}</title></rect>')
 
+    # Build the line's path. If two readings are more than 1.5 intervals apart there is a GAP in the data, so the
+    # line is broken there instead of drawing a misleading straight line across the missing time.
     def path(pts):
         segs, cur, last = [], [], None
         for t_, k in pts:
@@ -113,6 +135,10 @@ def profile_chart(points: list[tuple[datetime, float]], typical: dict[str, float
     return Markup("".join(parts) + legend)
 
 
+# ---- Chart 2: the last N days at a glance ----
+# One bar per day (weekends lighter), the typical level as a dashed line, and a marker above any day with flags:
+# diamond = critical, triangle = warning. Shapes as well as colours, so it still reads for colour-blind users.
+# Each bar links to that day's page.
 def trend_chart(rows: list[dict], selected: str | None, unit: str = "kWh") -> Markup:
     """Daily energy for the building: bars (weekday solid, weekend lighter), typical level as a line,
     status markers above bars (critical = diamond, warning = triangle)."""

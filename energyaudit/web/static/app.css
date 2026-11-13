@@ -1,5 +1,9 @@
 /* Energy Audit Assistant: one stylesheet.  Tokens first; change them here to re-skin the whole app.
    Look: warm paper, hairline rules, serif display type, generous space.  Light is the default; dark is opt-in via "Appearance". */
+/* FONTS: Jost (body) and Cormorant Garamond (headings) are loaded from our own static/fonts folder, not from the internet.
+   Why: the strict Content-Security-Policy only allows files from this site, and it keeps working offline.
+   font-display: swap = show text at once in a fallback font, swap when ready.
+*/
 @font-face { font-family: "Jost"; font-weight: 300; font-style: normal; font-display: swap; src: url("fonts/jost-latin-300-normal.woff2") format("woff2"); }
 @font-face { font-family: "Jost"; font-weight: 400; font-style: normal; font-display: swap; src: url("fonts/jost-latin-400-normal.woff2") format("woff2"); }
 @font-face { font-family: "Jost"; font-weight: 500; font-style: normal; font-display: swap; src: url("fonts/jost-latin-500-normal.woff2") format("woff2"); }
@@ -8,6 +12,10 @@
 @font-face { font-family: "Cormorant Garamond"; font-weight: 500; font-style: normal; font-display: swap; src: url("fonts/cormorant-garamond-latin-500-normal.woff2") format("woff2"); }
 @font-face { font-family: "Cormorant Garamond"; font-weight: 600; font-style: normal; font-display: swap; src: url("fonts/cormorant-garamond-latin-600-normal.woff2") format("woff2"); }
 @font-face { font-family: "Cormorant Garamond"; font-weight: 500; font-style: italic; font-display: swap; src: url("fonts/cormorant-garamond-latin-500-italic.woff2") format("woff2"); }
+/* DESIGN TOKENS (light theme = the default). Every colour, font and shadow is named once here and used everywhere else as var(--name).
+   To re-skin the whole app, change these values only. Groups: surfaces (--bg, --surface), text (--ink, --ink2, --muted), lines,
+   brand and accent, chart colours (--series, --typical), status colours (good / warning / critical, each with a soft --tint- background).
+*/
 :root {
   color-scheme: light;
   --bg: #faf8f4; --surface: #ffffff; --ink: #2b2723; --ink2: #5b544c; --muted: #8c8478;
@@ -18,12 +26,14 @@
   --serif: "Cormorant Garamond", "Hiragino Mincho ProN", "Yu Mincho", "Iowan Old Style", Palatino, Georgia, serif;
   --sans: "Jost", "Hiragino Sans", "Yu Gothic", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
+/* DARK THEME: same names, new values. It applies only when the visitor presses the theme button (theme.js sets data-theme on the page). */
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #16130f; --surface: #1e1a15; --ink: #ece6dc; --ink2: #c0b7a9; --muted: #968c7d; --line: #342e26; --line2: #28231d;
   --brand: #9cc2a8; --brand-ink: #14211a; --accent: #cfae78; --focus: #cfae78; --series: #7fbfa8; --typical: #968c7d; --warning-ink: #efc667; --critical-ink: #f09a92;
   --tint-warning: #2a2314; --tint-critical: #2d1c19; --tint-good: #1a261c; --tint-note: #221e18; --shadow: 0 22px 44px -30px rgba(0, 0, 0, .6);
 }
+/* BASICS: sizes include padding and border; page text, width of the centred column (.wrap), skip link and screen-reader-only helper (.sr), links, keyboard focus ring, headings, the small caps 'eyebrow' label and intro 'lede' paragraph. */
 * { box-sizing: border-box; }
 html { font-size: 16px; scroll-behavior: smooth; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 400 1rem/1.75 var(--sans); letter-spacing: .015em; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
@@ -40,6 +50,7 @@ h1 { font-size: 2.6rem; font-weight: 500; letter-spacing: .03em; } h2 { font-siz
 .hint { display: block; color: var(--muted); font-size: .85rem; margin-top: 3px; font-weight: 300; letter-spacing: .02em; }
 small { color: var(--muted); font-size: .8em; }
 code { font: .86em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--tint-note); padding: 1px 6px; border-radius: 2px; letter-spacing: 0; }
+/* PAGE FRAME: the top bar (.top), brand, navigation with an underline that grows on hover, who-is-signed-in area, and the footer. */
 main.wrap { padding-top: 56px; padding-bottom: 96px; min-height: 70vh; }
 
 .top { background: var(--bg); border-bottom: 1px solid var(--line); }
@@ -53,6 +64,7 @@ main.wrap { padding-top: 56px; padding-bottom: 96px; min-height: 70vh; }
 .linklike { background: none; border: 0; padding: 0; font: inherit; letter-spacing: inherit; color: var(--ink2); cursor: pointer; } .linklike:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 5px; }
 .foot { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; padding-top: 28px; padding-bottom: 44px; border-top: 1px solid var(--line); color: var(--muted); font-size: .78rem; letter-spacing: .06em; font-weight: 300; }
 
+/* FORMS AND BUTTONS: .btn is the outlined button, .btn.primary the filled one. Inputs, labels, checkboxes, the narrow sign-in card, messages (.flash: ok / warn), and layout helpers (.stack, .inline, .filters). */
 .btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 22px; border: 1px solid var(--ink); background: transparent; color: var(--ink); border-radius: 2px; font: 400 .78rem var(--sans); letter-spacing: .16em; text-transform: uppercase; text-decoration: none; cursor: pointer; }
 .btn:hover { background: var(--ink); color: var(--bg); } .btn.primary { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); } .btn.primary:hover { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 .btn.small { padding: 6px 14px; font-size: .7rem; border-color: var(--line); color: var(--ink2); } .btn.small:hover { border-color: var(--ink); color: var(--bg); } .btn.disabled { opacity: .35; cursor: default; pointer-events: none; }
@@ -69,6 +81,7 @@ label.check { display: inline-flex; gap: 10px; align-items: center; font-weight:
 .flash.ok { background: var(--tint-good); border-left-color: var(--good); } .flash.warn { background: var(--tint-warning); border-left-color: var(--warning); } ul.flash { list-style: none; } ul.flash li + li { margin-top: 4px; }
 
 .narrow, .login { max-width: 480px; margin: 40px auto; } .login { background: var(--surface); border: 1px solid var(--line); border-radius: 2px; padding: 48px 44px; box-shadow: var(--shadow); } .login h1 { font-size: 2.2rem; }
+/* LAYOUT BLOCKS: boxed panels, two-column grid, tab rows, the day header and day navigation, and the key-figures grid (.facts). */
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 2px; padding: 34px 38px; margin: 28px 0; box-shadow: var(--shadow); } .panel h2 { margin-top: 0; font-size: 1.5rem; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; } @media (max-width: 800px) { .two { grid-template-columns: 1fr; } }
 .tabs { display: flex; gap: 28px; flex-wrap: wrap; margin: 0 0 26px; border-bottom: 1px solid var(--line); }
@@ -81,6 +94,7 @@ label.check { display: inline-flex; gap: 10px; align-items: center; font-weight:
 .actions-row { display: flex; gap: 10px; flex-wrap: wrap; }
 .secretbox { font-size: 1.4rem; } .secret { border-color: var(--warning); background: var(--tint-warning); }
 
+/* TABLES: scrolls sideways on small screens instead of breaking the page; right/centre aligned cells; the ledger and permission matrix styles. */
 .table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 2px; box-shadow: var(--shadow); }
 table { width: 100%; border-collapse: collapse; font-size: .95rem; } th, td { padding: 15px 24px; text-align: left; border-bottom: 1px solid var(--line2); vertical-align: top; }
 thead th { font-weight: 400; font-size: .7rem; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); background: transparent; border-bottom: 1px solid var(--line); white-space: nowrap; padding-top: 18px; padding-bottom: 14px; } tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; } tbody tr:hover td, tbody tr:hover th { background: color-mix(in srgb, var(--tint-note) 55%, transparent); }
@@ -91,6 +105,7 @@ td.r, th.r { text-align: right; } td.c, th.c { text-align: center; } table.compa
 .rowbtns { white-space: nowrap; } .rowbtns .inline { margin-right: 4px; }
 td input:not([type=checkbox]), td select { margin: 0; min-width: 130px; padding: 7px 10px; font-size: .92rem; }
 
+/* THE SUMMARY CARD (.note) and its parts: headline, flags overview, verification stamp ('how this was checked'), and the status pill. Pills always carry an icon AND a word, so colour is never the only signal. */
 .note { background: var(--surface); border: 1px solid var(--line); border-top: 2px solid var(--accent); border-radius: 2px; padding: 48px 56px 40px; margin: 0 0 8px; box-shadow: var(--shadow); } @media (max-width: 600px) { .note { padding: 30px 24px 26px; } }
 .note .headline { font: 500 2.1rem/1.3 var(--serif); letter-spacing: .02em; margin: 14px 0 18px; max-width: 28em; } .note p { max-width: 64ch; }
 .note-top { display: flex; justify-content: space-between; }
@@ -102,10 +117,12 @@ td input:not([type=checkbox]), td select { margin: 0; min-width: 130px; padding:
 .pill svg { flex: none; } .pill.critical { background: var(--tint-critical); color: var(--critical-ink); } .pill.critical svg { fill: var(--critical); }
 .pill.warning { background: var(--tint-warning); color: var(--warning-ink); } .pill.warning svg { fill: var(--warning); stroke: var(--warning-ink); stroke-width: .6; } .pill.good { background: var(--tint-good); color: var(--ink2); } .pill.good svg { fill: var(--good); }
 
+/* FLAGS: one card per anomaly, with a coloured left edge by severity. */
 .flaglist { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
 .flag { background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--line); border-radius: 2px; padding: 20px 28px; box-shadow: var(--shadow); } .flag.critical { border-left-color: var(--critical); } .flag.warning { border-left-color: var(--warning); }
 .flag p { margin: 8px 0; } .flag-head { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; } .ackform { margin-top: 10px; } .ackform input { min-width: 260px; padding: 7px 11px; font-size: .92rem; }
 
+/* CHARTS: the SVG drawn in charts.py is styled here - grid, axis text, the line, bars (weekends fainter), warning/critical bands, peak marker and legend. Colours come from the tokens so charts follow the theme. */
 .chartbox { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 2px; padding: 28px 28px 18px; box-shadow: var(--shadow); }
 .chart { width: 100%; height: auto; display: block; overflow: visible; } .chart .grid { stroke: var(--line2); stroke-width: 1; } .chart .tick { stroke: var(--line); }
 .chart .axis { fill: var(--muted); font: 300 11px var(--sans); font-variant-numeric: tabular-nums; } .chart .axis.unit { font-weight: 500; } .chart .label { fill: var(--ink2); font: 500 11px var(--sans); letter-spacing: .06em; }
@@ -120,16 +137,21 @@ td input:not([type=checkbox]), td select { margin: 0; min-width: 130px; padding:
 .sw.bar { height: 10px; width: 10px; border-radius: 2px; } .sw.bar.weekend { opacity: .5; } .sw.band-warning, .sw.band-critical { height: 10px; width: 14px; opacity: .5; } .sw.band-warning { background: var(--warning); } .sw.band-critical { background: var(--critical); }
 .legend .mark.critical { fill: var(--critical); } .legend .mark.warning { fill: var(--warning); stroke: var(--warning-ink); stroke-width: .8; }
 
+/* ADMIN > SETTINGS rows: label and explanation on the left, the input on the right (stacks on narrow screens). */
 .setting { display: flex; justify-content: space-between; gap: 32px; padding: 22px 0; border-top: 1px solid var(--line2); } .setting:first-of-type { border-top: 0; }
 .setting-main { max-width: 560px; } .setting-main > label { font-weight: 500; } .setting-ctl { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: flex-end; min-width: 220px; } .setting-ctl input:not([type=checkbox]), .setting-ctl select { width: 150px; margin: 0; } .unit { color: var(--muted); font-size: .85rem; } .hint.key { font-size: .78rem; }
 @media (max-width: 720px) { .setting { flex-direction: column; } .setting-ctl { justify-content: flex-start; } }
+/* HELP / GUIDE PAGES: the document layout with a sticky table of contents, and prose styling for the rendered Markdown. */
 .doc { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 56px; align-items: start; } @media (max-width: 860px) { .doc { grid-template-columns: 1fr; } }
 .toc { position: sticky; top: 24px; font-size: .88rem; } .toc ul { list-style: none; padding: 0; margin: 12px 0 0; } .toc li { margin: 8px 0; } .toc .l3 { padding-left: 14px; } .toc a { color: var(--ink2); text-decoration: none; } .toc a:hover { color: var(--brand); text-decoration: underline; }
 .prose { max-width: 72ch; } .prose h1 { margin-bottom: .6em; } .prose h2 { padding-top: 1.2rem; border-top: 1px solid var(--line); } .prose pre { background: var(--surface); border: 1px solid var(--line); border-radius: 2px; padding: 16px 20px; overflow-x: auto; font-size: .85rem; } .prose pre code { background: none; padding: 0; }
 .prose blockquote { margin: 1.4rem 0; padding: 12px 22px; border-left: 2px solid var(--accent); background: var(--tint-note); } .prose li { margin: 4px 0; } .prose .table-wrap { margin: 1.4rem 0; } .prose table { font-size: .88rem; }
+/* PRINT: hide navigation and buttons so a day report prints cleanly. */
 @media print { .top, .foot, .daynav, .gen, .ackform, .tabs { display: none !important; } body { background: #fff; } }
+/* MOTION: gentle hover transitions, only for visitors who have not asked their system to reduce motion. */
 @media (prefers-reduced-motion: no-preference) { .btn { transition: background .2s, color .2s, border-color .2s; } .top nav a::after { transition: transform .28s ease; } input, select { transition: border-color .15s; } }
 
+/* PHONES AND NARROW WINDOWS: compact header (navigation wraps below), smaller headings, tighter panels and table cells. */
 @media (max-width: 760px) {
   .top .bar { gap: 6px 20px; padding-top: 16px; padding-bottom: 8px; min-height: 0; }
   .top nav { flex-basis: 100%; order: 3; gap: 0 4px; }

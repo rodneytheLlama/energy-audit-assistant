@@ -5,6 +5,11 @@ data, stored in the database and editable by an administrator in Admin > Roles &
 The built-in ``admin`` role is locked: it always holds every permission, so an administrator can
 never lock themselves out.
 """
+# WHERE THIS FITS: the DOORMAN of the dining room. It answers three questions: who are you (passwords),
+# what may you do (roles and permissions), and have you been trying too many wrong passwords (lock-out).
+# THE KEYRING IDEA: a PERMISSION is one key (e.g. 'data.upload'). A ROLE is a keyring holding several keys. Every
+# user has one role. The key names are fixed here in code; which role holds which key is stored in the database,
+# so an administrator can re-cut the keyrings without touching code.
 from __future__ import annotations
 
 import hashlib
@@ -17,6 +22,8 @@ from .db import audit, now_iso
 from .settings import Settings
 
 # key -> (group, label, description)
+# Every key that exists: name -> (group on the admin page, label, plain-English description).
+# The code asks 'can this user do X?' using these names (e.g. can('anomalies.acknowledge') in a template).
 PERMISSIONS: dict[str, tuple[str, str, str]] = {
     "dashboard.view":      ("Reports", "View daily report", "See the daily report, trends and history."),
     "summaries.view":      ("Reports", "Read AI summaries", "See the plain-English summary on each daily report."),
@@ -35,8 +42,11 @@ PERMISSIONS: dict[str, tuple[str, str, str]] = {
     "admin.audit":         ("Administration", "View audit log", "See who did what and when."),
     "admin.system":        ("Administration", "System tools", "Re-run analysis, view system status, read the maintenance guide."),
 }
+# The full list of key names, used to give the administrator everything.
 ALL = list(PERMISSIONS)
 
+# The three keyrings created on first start: admin (everything, locked so it can never lose a key),
+# analyst (day-to-day work: upload, review flags, write summaries) and viewer (read-only).
 DEFAULT_ROLES: dict[str, dict] = {
     "admin": {"label": "Administrator", "description": "Full control, including users, roles and settings.", "locked": 1, "perms": ALL},
     "analyst": {"label": "Facilities analyst", "description": "Uploads data, reviews and acknowledges anomalies, generates summaries.",
@@ -47,6 +57,8 @@ DEFAULT_ROLES: dict[str, dict] = {
 }
 
 
+# Create the built-in roles if they are missing. reset=True restores their default keys. The admin role is always
+# re-set to hold everything, so an administrator can never lock themselves out.
 def seed_roles(conn: sqlite3.Connection, reset: bool = False) -> None:
     """Create the built-in roles if absent.  ``reset=True`` restores their default permissions."""
     with conn:
@@ -60,21 +72,29 @@ def seed_roles(conn: sqlite3.Connection, reset: bool = False) -> None:
                 conn.executemany("INSERT INTO role_permissions(role,permission) VALUES(?,?)", [(name, p) for p in r["perms"]])
 
 
+# Which keys does this role hold right now? (Intersected with ALL so an old, removed permission name is ignored.)
 def role_perms(conn: sqlite3.Connection, role: str) -> set[str]:
     perms = {r["permission"] for r in conn.execute("SELECT permission FROM role_permissions WHERE role=?", (role,))}
     return perms & set(ALL)
 
 
 # --------------------------------------------------------------------------- passwords
+# ---- Passwords ----
+# Passwords are NEVER stored. We store a one-way 'scramble' made with scrypt: deliberately slow and memory-hungry,
+# so guessing millions of passwords is expensive for an attacker. These three numbers are its cost settings.
 _N, _R, _P = 2 ** 14, 8, 1
 
 
+# Scramble a password with a fresh random 'salt' (so two users with the same password get different scrambles).
+# The stored text records the settings and salt so the check can repeat the same recipe later.
 def hash_password(pw: str) -> str:
     salt = secrets.token_bytes(16)
     h = hashlib.scrypt(pw.encode(), salt=salt, n=_N, r=_R, p=_P, dklen=32)
     return f"scrypt${_N}${_R}${_P}${salt.hex()}${h.hex()}"
 
 
+# Scramble the typed password the same way and compare. compare_digest takes the same time however many
+# characters match, so an attacker cannot learn the answer from response timing.
 def check_password(pw: str, stored: str) -> bool:
     try:
         _, n, r, p, salt, h = stored.split("$")
@@ -84,6 +104,8 @@ def check_password(pw: str, stored: str) -> bool:
         return False
 
 
+# House rules for new passwords: minimum length (a setting), must not contain the username, and not an
+# obviously easy one. Returns a list of reasons, empty if the password is fine.
 def password_problems(pw: str, s: Settings, username: str = "") -> list[str]:
     out = []
     n = s["web.min_password_length"]
@@ -96,12 +118,16 @@ def password_problems(pw: str, s: Settings, username: str = "") -> list[str]:
     return out
 
 
+# Make a random password for demo or reset use. The alphabet leaves out look-alike characters (0/O, 1/l/I).
 def generate_password() -> str:
     alphabet = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     return "".join(secrets.choice(alphabet) for _ in range(16))
 
 
 # --------------------------------------------------------------------------- users
+# ---- Users ----
+# Add a user. The username is lower-cased so 'Admin' and 'admin' are the same person. must_change=True forces a
+# new password at first sign-in.
 def create_user(conn: sqlite3.Connection, username: str, display: str, password: str, role: str,
                 must_change: bool = True) -> int:
     username = username.strip().lower()
@@ -111,6 +137,10 @@ def create_user(conn: sqlite3.Connection, username: str, display: str, password:
     return cur.lastrowid
 
 
+# Check a sign-in attempt. Returns (user, None) on success or (None, message) on failure.
+# Safeguards: the same vague message for 'unknown user' and 'wrong password' (so attackers cannot discover which
+# usernames exist); a dummy password-scramble for unknown names to keep timing similar; lock-out for a few
+# minutes after too many failures; disabled accounts are refused; and EVERY outcome is written to the audit log.
 def authenticate(conn: sqlite3.Connection, s: Settings, username: str, password: str, ip: str | None = None):
     """Return (user_row, error).  Counts failures and locks the account after too many."""
     u = conn.execute("SELECT * FROM users WHERE username=?", (username.strip().lower(),)).fetchone()
@@ -144,6 +174,8 @@ def authenticate(conn: sqlite3.Connection, s: Settings, username: str, password:
     return u, None
 
 
+# How many active administrators exist (optionally excluding one). Used to refuse disabling or demoting the
+# last administrator, so the system can never be left with nobody in charge.
 def active_admin_count(conn: sqlite3.Connection, excluding: int | None = None) -> int:
     q = "SELECT COUNT(*) c FROM users WHERE role='admin' AND active=1" + (" AND id!=?" if excluding else "")
     return conn.execute(q, (excluding,) if excluding else ()).fetchone()["c"]

@@ -3,6 +3,12 @@
 Every route declares the permission it needs with ``@need(...)``.  Permissions are held by roles and
 edited by an administrator in the browser (Admin > Roles & permissions).
 """
+# WHERE THIS FITS: the WAITER in the dining room (station 7). A browser sends an order ('show me 10 October');
+# a function below receives it, checks the person is allowed, asks the pantry for the facts (reports.py and the
+# database), and plates the answer with a template (web/templates/*.html).
+# HOW TO READ THIS FILE: everything lives inside create_app(). First comes plumbing that runs on EVERY request (open
+# the database, find the logged-in user, check the CSRF ticket, add security headers), then one function per page,
+# grouped under banner comments. Each route is decorated with its URL and, usually, @need('permission').
 from __future__ import annotations
 
 import json
@@ -26,12 +32,15 @@ from ..summary.engine import generate_summary
 from ..summary.providers import ClaudeProvider, make_provider
 from . import md
 
+# Small patterns used to validate text that arrives in the URL or a form, so that odd input is rejected early:
+# DAY_RE = a date like 2026-10-10; SLUG_RE = a role name; USER_RE = a username.
 ROOT = Path(__file__).resolve().parent.parent.parent
 DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 SLUG_RE = re.compile(r"^[a-z][a-z0-9_-]{1,30}$")
 USER_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,38}$")
 
 
+# Build the whole website. Called once at start-up (by 'serve') and by the tests. Returns the Flask app object.
 def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flask:
     ctx = ctx or Ctx.load(config)
     app = Flask(__name__, static_folder=str(Path(__file__).parent / "static"), template_folder=str(Path(__file__).parent / "templates"))
@@ -39,6 +48,8 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
     base = ctx.base
     inst = ctx.db_path.parent
     inst.mkdir(parents=True, exist_ok=True)
+    # The secret key signs the login cookie so it cannot be forged. It is made randomly on first start and kept in
+    # instance/secret_key (owner-only permissions where the OS allows). Never share or commit that file.
     key_file = inst / "secret_key"
     if not key_file.exists():
         key_file.write_text(secrets.token_hex(32))
@@ -47,12 +58,18 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
         except OSError:
             pass
     app.secret_key = key_file.read_text().strip()
+    # Cookie safety: HttpOnly (scripts cannot read it), SameSite=Lax (not sent on most cross-site requests), Secure when
+    # HTTPS is used. The session length comes from settings, and uploads are capped so nobody can flood the server.
     app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=bool(base["web.secure_cookies"]),
                       PERMANENT_SESSION_LIFETIME=timedelta(hours=base["web.session_hours"]),
                       MAX_CONTENT_LENGTH=int(base["csv.max_upload_mb"]) * 1024 * 1024 * 6)
     ctx.connect().close()            # create schema + roles on first start
 
     # ------------------------------------------------------------------ request plumbing
+    # Runs BEFORE every request. 1) open a database connection, 2) load settings (file + admin overrides),
+    # 3) work out who is logged in and what keys (permissions) they hold, 4) for every POST, check the CSRF ticket:
+    # a secret token stored in the session must match the hidden token in the form. That proves the form came from
+    # our own page and not from another site tricking the user's browser.
     @app.before_request
     def _open():
         g.conn = ctx.connect()
@@ -71,12 +88,16 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
             if not tok or not sent or not secrets.compare_digest(tok, sent):
                 abort(400, "The form expired. Go back, reload the page and try again.")
 
+    # Runs AFTER every request, even if it failed: close the database connection.
     @app.teardown_request
     def _close(exc):
         conn = g.pop("conn", None)
         if conn is not None:
             conn.close()
 
+    # Adds security headers to every response. The Content-Security-Policy is strict: only our own files may load, and
+    # there is NO inline script or style anywhere, which is why styling lives in app.css and scripts in app.js. Pages
+    # are marked no-store so private data is not cached by the browser (static files excepted).
     @app.after_request
     def _headers(resp):
         resp.headers["X-Content-Type-Options"] = "nosniff"
@@ -88,11 +109,14 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
             resp.headers["Cache-Control"] = "no-store"
         return resp
 
+    # Create (once per session) and return the ticket token that every form includes as a hidden field.
     def csrf_token() -> str:
         if "csrf" not in session:
             session["csrf"] = secrets.token_hex(16)
         return session["csrf"]
 
+    # Variables and helpers made available to EVERY template without passing them in: can('permission'), the current
+    # user, settings (S), the number formatter, and the building/organisation names for the page header and footer.
     @app.context_processor
     def _ctx():
         def can(p: str) -> bool:
@@ -100,6 +124,8 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
         return {"csrf_token": csrf_token, "can": can, "user": g.user, "S": g.s, "fmt": fmt,
                 "brand": g.s["building.name"], "org": g.s["building.organisation"]}
 
+    # Little formatting tools usable inside templates ({{ value|kwh }}): numbers, dates, timestamps converted to the
+    # building's local time, and a 'signed' filter that shows +1.8 / -0.8 using a real minus sign.
     app.jinja_env.filters.update({
         "kwh": fmt.kwh, "kw": fmt.kw, "pct": fmt.pct, "num": lambda v, d=1: fmt.num(v, d),
         "longdate": lambda d: fmt.long_date(date.fromisoformat(d) if isinstance(d, str) else d),
@@ -111,6 +137,9 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
     })
 
     # ------------------------------------------------------------------ permission decorator
+    # THE KEYRING CHECK. @need('x') above a route means: must be signed in (else go to the login page), must have
+    # chosen a new password if forced to, and must hold permission 'x'. A refusal shows a friendly 403 page AND is
+    # written to the audit log.
     def need(*perms: str):
         def deco(fn):
             @wraps(fn)
@@ -130,9 +159,11 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
             return wrapper
         return deco
 
+    # Shortcut to write an entry in the audit log (who, what, which thing, from which address).
     def log(action: str, target: str | None = None, detail=None) -> None:
         audit(g.conn, g.user["username"] if g.user else "-", action, target, detail, request.remote_addr)
 
+    # Reject anything that is not a real date like 2026-10-10 before it reaches the database.
     def valid_day(d: str) -> str:
         if not DAY_RE.match(d):
             abort(404)
@@ -142,6 +173,7 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
             abort(404)
         return d
 
+    # Friendly error pages for bad requests (400), missing pages (404) and too-large uploads (413).
     @app.errorhandler(400)
     def _e400(e):
         return render_template("error.html", code=400, title="That didn't work", message=getattr(e, "description", "Bad request.")), 400
@@ -156,9 +188,13 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
                                message=f"Uploads are limited to {g.s['csv.max_upload_mb']} MB per file."), 413
 
     # ------------------------------------------------------------------ sign in / out / account
+    # After login, go back to the page the user wanted, but only if it is a local path. Refusing '//evil.com' style
+    # targets prevents 'open redirect' tricks.
     def safe_next(n: str | None) -> str:
         return n if n and n.startswith("/") and not n.startswith("//") else url_for("home")
 
+    # GET: show the sign-in form. POST: check the password via auth.authenticate (which handles lock-out and audit).
+    # On success the old session is wiped and a fresh one created, which defeats 'session fixation' attacks.
     @app.route("/login", methods=["GET", "POST"])
     def login():
         if g.user:
@@ -174,6 +210,7 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
                 return redirect(safe_next(request.args.get("next")))
         return render_template("login.html", error=err, next=request.args.get("next", ""))
 
+    # Sign out (POST only, with a CSRF ticket, so a stray link cannot sign people out).
     @app.post("/logout")
     def logout():
         if g.user:
@@ -182,6 +219,8 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
         session.clear()
         return redirect(url_for("login"))
 
+    # Change your own password. Needs the current password, a matching confirmation, and must satisfy the house rules.
+    # People whose account is flagged 'must_change' are sent here first.
     @app.route("/account", methods=["GET", "POST"])
     def account():
         if g.user is None:
@@ -206,6 +245,8 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
                                role=g.conn.execute("SELECT label FROM roles WHERE name=?", (g.user["role"],)).fetchone()["label"])
 
     # ------------------------------------------------------------------ daily report
+    # Shared by '/' and '/day/<date>': gather the day's report, draw the two charts, decide whether this user may see
+    # the AI summary, and render day.html.
     def render_day(day: str):
         scope = request.args.get("meter", BUILDING)
         rep = reports.day_report(g.conn, g.s, day, scope)
@@ -220,6 +261,7 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
         return render_template("day.html", r=rep, profile=profile, trend=trend_svg, summ=summ, anomaly_by_id=ids,
                                BUILDING=BUILDING, provider=("Claude" if make_provider(g.s).name == "claude" else "template"))
 
+    # Home page: today's (latest) report. Anyone with 'dashboard.view'.
     @app.get("/")
     @need("dashboard.view")
     def home():
@@ -228,17 +270,21 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
             return render_template("empty.html")
         return render_day(d)
 
+    # Jump to a chosen date from the date box.
     @app.get("/go")
     @need("dashboard.view")
     def go():
         d = request.args.get("day", "")
         return redirect(url_for("day_view", day=d) if DAY_RE.match(d) else url_for("home"))
 
+    # The daily report page for one date: summary, figures, charts, flags.
     @app.get("/day/<day>")
     @need("dashboard.view")
     def day_view(day):
         return render_day(valid_day(day))
 
+    # 'Write summary' button. Runs the generate -> verify -> retry -> fallback loop (summary/engine.py) and tells the user
+    # whether the result was published. Needs 'summaries.generate' because it may cost money (AI calls).
     @app.post("/day/<day>/summary")
     @need("summaries.generate")
     def make_summary(day):
@@ -256,6 +302,7 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
             flash("The summary could not be verified, so it was not published. See Admin > System for details.", "warn")
         return redirect(url_for("day_view", day=day) + "#summary")
 
+    # A longer view: a bar chart and a table of recent days (30/60/90/180).
     @app.get("/history")
     @need("dashboard.view")
     def history():
@@ -268,6 +315,7 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
         return render_template("history.html", rows=list(reversed(rows)), chart=charts.trend_chart(rows, None), span=span)
 
     # ------------------------------------------------------------------ anomalies
+    # The list of flags, filterable by review status, severity and date range.
     @app.get("/anomalies")
     @need("anomalies.view")
     def anomalies():
@@ -291,6 +339,7 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
         rows = g.conn.execute(q, args).fetchall()
         return render_template("anomalies.html", rows=rows, status=status, sev=sev, lo=lo, hi=hi)
 
+    # Mark a flag 'reviewed' with an optional note (or re-open it). Records who and when, and writes to the audit log.
     @app.post("/anomalies/<int:aid>/ack")
     @need("anomalies.acknowledge")
     def ack(aid):
@@ -308,6 +357,7 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
         return redirect(request.form.get("back") if (request.form.get("back") or "").startswith("/") else url_for("anomalies"))
 
     # ------------------------------------------------------------------ data: imports and quality
+    # Upload page plus the history of past uploads (each one is a 'receipt' in the imports table).
     @app.get("/data")
     @need("data.view")
     def data():
@@ -315,6 +365,9 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
         span = g.conn.execute("SELECT MIN(day) a, MAX(day) b, COUNT(*) n FROM readings").fetchone()
         return render_template("data.html", imports=imps, span=span)
 
+    # Receive CSV files. For each: size check, then ingest.import_csv (validate + store, or just check if 'dry run'),
+    # keep an archive copy, log it. Afterwards re-measure ONLY the affected days and, if enabled, auto-write summaries
+    # for the newest ones. A summary failure never makes the upload fail.
     @app.post("/data/upload")
     @need("data.upload")
     def upload():
@@ -359,6 +412,7 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
                 g.conn.commit()
         return render_template("import_result.html", results=results, dry=dry, analysed=analysed, auto=auto, changed=sorted(changed))
 
+    # Details of one upload: counts and every problem the inspector found.
     @app.get("/data/import/<int:iid>")
     @need("data.view")
     def import_detail(iid):
@@ -369,6 +423,7 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
                                    kind, meter_id""", (iid,)).fetchall()
         return render_template("import_detail.html", imp=imp, issues=issues)
 
+    # Data-quality overview: where readings are missing, by day and meter.
     @app.get("/data/quality")
     @need("data.view")
     def quality():
@@ -381,6 +436,8 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
                                   ORDER BY CASE severity WHEN 'error' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, n DESC""").fetchall()
         return render_template("quality.html", low=low, gaps=gaps, kinds=kinds, thr=thr)
 
+    # The meter list. Users with 'meters.edit' can rename a meter and choose whether it counts towards the building
+    # total (leave sub-meters out, or energy is counted twice).
     @app.route("/meters", methods=["GET", "POST"])
     @need("meters.view")
     def meters():
@@ -408,10 +465,13 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
         return render_template("meters.html", rows=rows)
 
     # ------------------------------------------------------------------ exports
+    # ---- Exports ----
+    # Read the optional from/to dates from the query string for the CSV downloads.
     def span_args():
         lo, hi = request.args.get("from"), request.args.get("to")
         return (lo if lo and DAY_RE.match(lo) else None), (hi if hi and DAY_RE.match(hi) else None)
 
+    # Download daily figures as CSV (needs 'export.csv').
     @app.get("/export/daily.csv")
     @need("export.csv")
     def export_daily():
@@ -429,6 +489,8 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
         return Response(reports.anomalies_csv(g.conn, lo, hi), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=anomalies.csv"})
 
     # ------------------------------------------------------------------ help
+    # ---- Help pages ----
+    # Show one of the written guides in docs/ as a web page (converted from Markdown by md.py, with a table of contents).
     def doc_page(fname: str, title: str):
         p = ROOT / "docs" / fname
         if not p.exists():
@@ -436,6 +498,7 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
         html, toc = md.render(p.read_text(encoding="utf-8"))
         return render_template("doc.html", html=html, toc=toc, title=title)
 
+    # Help for everyone who can see reports; the other two pages below are for administrators.
     @app.get("/help")
     @need("dashboard.view")
     def help_page():
@@ -452,6 +515,7 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
         return doc_page("SETTINGS.md", "Settings reference")
 
     # ------------------------------------------------------------------ admin: overview / system
+    # Admin home: system status and quick links. Needs 'admin.system'.
     @app.get("/admin")
     @need("admin.system")
     def admin_home():
@@ -474,6 +538,7 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
         return render_template("admin_home.html", st=stats, provider=prov, key_set=ClaudeProvider.available(), cfg=str(base.source or "built-in defaults"),
                                overrides=overrides, recent=recent, db=str(ctx.db_path))
 
+    # Re-do all measurements and flags (needed after changing thresholds that are stored in the database).
     @app.post("/admin/reanalyse")
     @need("admin.system")
     def reanalyse():
@@ -483,6 +548,8 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
         flash(f"Re-ran the analysis for {len(done)} days. Existing summaries for changed days are marked out of date.", "ok")
         return redirect(url_for("admin_home"))
 
+    # Download a consistent copy of the whole database. SQLite's own backup call is used, so the copy is safe even
+    # while the app is running.
     @app.get("/admin/backup")
     @need("admin.system")
     def backup():
@@ -495,6 +562,7 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
         return send_file(tmp, as_attachment=True, download_name=tmp.name)
 
     # ------------------------------------------------------------------ admin: users
+    # Render the user list; also used to show a new or reset password ONCE, right after it is created.
     def users_page(new_creds=None):
         users = g.conn.execute("SELECT u.*, r.label role_label FROM users u JOIN roles r ON r.name=u.role ORDER BY u.active DESC, u.username").fetchall()
         roles = g.conn.execute("SELECT * FROM roles ORDER BY builtin DESC, name").fetchall()
@@ -505,6 +573,7 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
     def admin_users():
         return users_page()
 
+    # Create a user with a random temporary password (shown once). The person must choose their own at first sign-in.
     @app.post("/admin/users/create")
     @need("admin.users")
     def user_create():
@@ -524,6 +593,8 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
         g.conn.commit()
         return users_page({"username": username, "password": pw, "what": "created"})
 
+    # Edit a user: reset password, unlock, enable/disable, or change role and display name. Safeguards: you cannot
+    # disable yourself, and the last active administrator cannot be disabled or demoted.
     @app.post("/admin/users/<int:uid>")
     @need("admin.users")
     def user_edit(uid):
@@ -562,6 +633,8 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
         return redirect(url_for("admin_users"))
 
     # ------------------------------------------------------------------ admin: roles & permissions
+    # The keyring editor: a grid of roles against permissions. The admin role is locked (always has every key). Every
+    # change in who-can-do-what is written to the audit log.
     @app.route("/admin/roles", methods=["GET", "POST"])
     @need("admin.roles")
     def admin_roles():
@@ -623,6 +696,8 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
         return render_template("admin_roles.html", roles=roles, perms=perms, groups=groups)
 
     # ------------------------------------------------------------------ admin: settings
+    # The dials page. Only settings marked ui=True appear. Every value goes through the same checks as settings.toml
+    # (settings.coerce and cross_check) before being saved as a database override, and changes are audited.
     @app.route("/admin/settings", methods=["GET", "POST"])
     @need("admin.settings")
     def admin_settings():
@@ -682,6 +757,7 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
         return render_template("admin_settings.html", groups=groups, over=over, errors=errors, form_vals=form_vals, base=base, fixed=fixed)
 
     # ------------------------------------------------------------------ admin: audit
+    # The audit log viewer (most recent 300 entries, filterable by person and action): the 'security camera' record.
     @app.get("/admin/audit")
     @need("admin.audit")
     def admin_audit():
@@ -697,6 +773,7 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
         actions = [r["action"] for r in g.conn.execute("SELECT DISTINCT action FROM audit_log ORDER BY action")]
         return render_template("admin_audit.html", rows=rows, who=who, act=act, actions=actions)
 
+    # A tiny 'are you alive?' page for monitoring tools; needs no login and reveals nothing.
     @app.get("/healthz")
     def healthz():
         return {"status": "ok"}

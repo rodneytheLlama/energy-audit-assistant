@@ -7,6 +7,12 @@ university science building.  Known faults are injected on purpose and written t
 The last 30 days are the *held-out* period used by the evaluation; thresholds and prompts are
 tuned on the earlier days only.
 """
+# WHERE THIS FITS: a stage prop. Real meter data is not available for development, so this file MANUFACTURES
+# believable data for the demo, the tests and the evaluation. Think of it as a film set: a pretend building
+# with pretend meters, and a list of faults we planted on purpose (the 'answer key', ground_truth.json) so we
+# can check whether the smoke alarms really catch them.
+# WHAT COMES OUT: monthly CSV files in the format real suppliers use, a deliberately messy practice file,
+# and ground_truth.json. Everything is seeded, so running it twice gives identical data.
 from __future__ import annotations
 
 import csv
@@ -17,11 +23,16 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+# A reading every 15 minutes -> 96 'slots' in a day. Three meters: the whole building (MAIN-01) and two
+# sub-meters (heating/cooling and lighting).
 INTERVAL_MIN = 15
 SLOTS = 24 * 60 // INTERVAL_MIN
 METERS = {"MAIN-01": "Main incomer", "HVAC-01": "HVAC plant", "LIGHT-01": "Lighting circuits"}
 
 
+# How 'busy' the building is at a given minute of the day, from 0 (empty) to 1 (full). Weekdays: empty until 06:00,
+# ramping up to a plateau 08:00-17:00, then winding down to 21:00. Weekends: a small bump in the daytime.
+# Electricity use is built from this curve, which is why the demand chart has a daytime hill.
 def _occupancy(minute: int, weekday: bool) -> float:
     h = minute / 60
     if weekday:
@@ -37,6 +48,7 @@ def _occupancy(minute: int, weekday: bool) -> float:
     return 0.18 * math.sin(max(0.0, min(1.0, (h - 9) / 8)) * math.pi) if 9 <= h < 17 else 0.0
 
 
+# Build the whole fake data set. Three stages: 1) normal behaviour, 2) planted faults, 3) writing files.
 def generate(out_dir: str | Path, days: int = 120, end_day: date | None = None, seed: int = 7) -> dict:
     rng = random.Random(seed)
     out = Path(out_dir)
@@ -47,6 +59,9 @@ def generate(out_dir: str | Path, days: int = 120, end_day: date | None = None, 
     heldout_from = all_days[max(0, days - 30)]
 
     # ---- baseline physics --------------------------------------------------
+    # Stage 1 - normal physics. For every day: pick a temperature (a seasonal sine wave plus noise), work out how
+    # much heating or cooling that needs, then compute each slot's lighting, HVAC and other load from occupancy.
+    # A little 'autocorrelated' noise (each reading remembers part of the last one) makes it wobble like a real meter.
     series: dict[str, dict[tuple[date, int], float]] = {m: {} for m in METERS}
     ar = {m: 0.0 for m in METERS}
     for d in all_days:
@@ -64,9 +79,12 @@ def generate(out_dir: str | Path, days: int = 120, end_day: date | None = None, 
                 series[m][(d, i)] = max(0.5, base * (1 + ar[m] + rng.gauss(0, 0.012)))
 
     # ---- injected faults (ground truth) ------------------------------------
+    # Stage 2 - plant the faults. 'truth' is the answer key; 'missing' holds readings we will leave out of the files.
     truth: list[dict] = []
     missing: set[tuple[str, date, int]] = set()
 
+    # Apply a fault to a time range (adding kW, or multiplying) and record it in the answer key, including whether
+    # it falls in the held-out final 30 days used for the exam-style evaluation.
     def add(day: date, kind: str, meters: list[str], s_slot: int, e_slot: int, delta=None, factor=None, note="") -> None:
         for m in meters:
             for i in range(s_slot, e_slot):
@@ -77,6 +95,7 @@ def generate(out_dir: str | Path, days: int = 120, end_day: date | None = None, 
                       "end": f"{e_slot * INTERVAL_MIN // 60:02d}:{e_slot * INTERVAL_MIN % 60:02d}",
                       "held_out": day >= heldout_from, "note": note})
 
+    # Choose a random day inside a range, optionally forcing a weekday or weekend day.
     def pick(lo: int, hi: int, weekday: bool | None = None) -> date:
         for _ in range(500):
             d = all_days[rng.randrange(lo, hi)]
@@ -84,6 +103,9 @@ def generate(out_dir: str | Path, days: int = 120, end_day: date | None = None, 
                 return d
         return all_days[lo]
 
+    # Each fault type is planted twice: once in the development period (used while tuning thresholds) and once in
+    # the held-out period (never used for tuning). Faults: HVAC left on overnight, a midday spike, an event weekend,
+    # a frozen lighting meter, a comms outage (gap), and one day of building closure.
     n = len(all_days)
     split = max(35, n - 30)
     for lo, hi in ((35, split), (split, n)):           # one set in the dev period, one in the held-out period
@@ -109,6 +131,9 @@ def generate(out_dir: str | Path, days: int = 120, end_day: date | None = None, 
     add(d, "daily_low", ["MAIN-01", "HVAC-01", "LIGHT-01"], 0, SLOTS, factor=0.45, note="building closure / partial outage")
 
     # ---- write monthly CSV files -------------------------------------------
+    # Stage 3 - write files, one CSV per month, like a real supplier export. Two realism touches: one month of
+    # MAIN-01 is supplied as energy (kWh) instead of power (kW), and a few exact duplicate rows are added, so the
+    # unit conversion and duplicate handling in validate.py have something to chew on.
     by_month: dict[str, list[list]] = defaultdict(list)
     dup_days = {all_days[40], all_days[n - 12]}
     kwh_month = (all_days[n // 2].year, all_days[n // 2].month)       # one month of MAIN-01 supplied as interval kWh
@@ -136,6 +161,9 @@ def generate(out_dir: str | Path, days: int = 120, end_day: date | None = None, 
         files.append(p.name)
 
     # ---- a deliberately messy file to practise on -----------------------------
+    # A small hand-made file full of every problem the validator knows about: watts instead of kW, a gap, an exact and
+    # a conflicting duplicate, junk text, an impossible time, an unknown unit ('furlongs'), a negative and an absurd
+    # value. Good for practising the upload page.
     messy = out / "messy_example.csv"
     base = datetime.combine(end_day + timedelta(days=1), datetime.min.time())
     lines = ["timestamp,meter_id,value,unit"]
@@ -156,6 +184,7 @@ def generate(out_dir: str | Path, days: int = 120, end_day: date | None = None, 
             lines.append(f"{ts:%Y-%m-%d %H:%M:%S},LIGHT-01,99999999,kW")
     messy.write_text("\n".join(lines) + "\n")
 
+    # The answer key, saved next to the CSVs.
     gt = out / "ground_truth.json"
     gt.write_text(json.dumps({"period": [start_day.isoformat(), end_day.isoformat()],
                               "held_out_from": heldout_from.isoformat(), "events": sorted(truth, key=lambda e: e["day"])}, indent=2))

@@ -13,6 +13,14 @@ Checks
   claims      "no gaps / complete data" is not said when data is missing; direction words match the sign
   words       number words (two ... twenty) and ratio words (double, twice, half ...) are checked too
 """
+# WHERE THIS FITS: the FOOD INSPECTOR (station 6). After a writer has produced a summary, this file decides whether
+# it may be shown. It does NOT trust the crib sheet (facts.py) the writer was given; it goes back to the original
+# 'textbook' (the database tables) with its own queries. That way a bug in the crib sheet cannot excuse itself.
+# WHAT GOES IN: the database, the settings, the day, and the summary (a dict shaped like the fixed form).
+# WHAT COMES OUT: a Verification: ok or not, a list of plain-English problems, and a hit-by-hit list of every
+# number found (with whether the database supports it). The problems are also sent back to the writer as feedback.
+# THE IDEA IN ONE LINE: every number, time, date, number-word and ratio-word in the text must match a real
+# stored figure, to the precision written, and in the right ROLE (today's figure vs the typical figure).
 from __future__ import annotations
 
 import re
@@ -24,19 +32,33 @@ from ..settings import Settings
 from .facts import FIGURES
 from .schema import check_shape
 
+# ---- Step 1: patterns that FIND numbers in prose ----
+# Each regular expression below hunts for one kind of 'numeric expression'. Examples are in the comments.
 _MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December"
+# A clock time such as 13:30 or 9:05 (not part of a longer number).
 _TIME = re.compile(r"(?<![\d:.])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])")
+# A written date like '10 October 2026'; _DATE_ISO is the 2026-10-10 form. Dates are checked against the report day.
 _DATE_LONG = re.compile(rf"\b(\d{{1,2}})\s+({_MONTHS})\s+(\d{{4}})\b")
 _DATE_ISO = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+# An ordinary number: 1,161.5 or 66.3 or 16. Thousands commas are allowed; the optional decimal part matters because
+# we compare numbers 'as written' (88 and 88.2 are different claims).
 _NUM = re.compile(r"(?<![\w.,])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
+# Number WORDS ('twelve', 'twenty') are numbers too, so an AI cannot dodge the check by spelling a figure out.
+# 'zero' and 'one' are skipped because they appear in ordinary phrases ('one of the flags').
 _WORDS = {w: i for i, w in enumerate(
     "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
     "eighteen nineteen twenty".split())}
 _WORDS.update({"thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90, "hundred": 100})
 _WORD_RE = re.compile(r"\b(" + "|".join(w for w in _WORDS if w not in ("zero", "one")) + r")\b", re.I)
+# Vague ratio words ('double', 'half', 'twice'...) are always rejected: they state a relationship that is not a stored
+# figure, so there is nothing to check them against. The writer must quote the real percentage or kWh instead.
 _RATIO_RE = re.compile(r"\b(double|doubled|doubling|twice|triple|tripled|treble|half|halved|quarter|third)\b", re.I)
+# Looks just AFTER a number for its unit (kWh, kW, %). A number followed by a unit is matched only against figures of
+# that same kind, so '66.3 kW' cannot be satisfied by an unrelated 66.3 % somewhere else.
 _UNIT_AFTER = re.compile(r"^\s?(kwh|kw|mwh|mw|wh|w|%|percent|per cent)(?![a-z])", re.I)
+# Catches phrasings like '95% of the typical level', which is a ratio in disguise.
 _RATIO_PCT = re.compile(r"\d[\d,.]*\s?(?:%|percent|per cent)\s+of\s+(?:the\s+|its\s+|a\s+|an\s+)?(?:\w+\s+){0,2}?(?:baseline|typical|usual|normal)\b(?!\s+readings)", re.I)
+# Which database columns belong to which kind of quantity (percent, kWh, kW).
 _UNIT_CAT = {"kwh": "kwh", "kw": "kw", "%": "pct", "percent": "pct", "per cent": "pct"}
 _PCT_COLS = ("coverage_pct", "load_factor_pct", "vs_baseline_pct", "peak_vs_baseline_pct", "baseload_vs_baseline_pct")
 _KWH_COLS = ("total_kwh", "delta_kwh")
@@ -44,6 +66,8 @@ _KW_COLS = ("avg_kw", "min_kw", "peak_kw", "night_baseload_kw")
 _MONTH_NUM = {m: i + 1 for i, m in enumerate(_MONTHS.split("|"))}
 
 
+# ---- Step 2: result containers ----
+# One number found in the text, and whether the database supports it.
 @dataclass
 class NumberHit:
     text: str
@@ -53,6 +77,7 @@ class NumberHit:
     detail: str = ""
 
 
+# The overall verdict: ok (True/False), the list of problems, and every NumberHit.
 @dataclass
 class Verification:
     ok: bool = True
@@ -73,16 +98,23 @@ class Verification:
 
 
 # --------------------------------------------------------------------------- permitted numbers
+# ---- Step 3: build the list of PERMITTED numbers, straight from the database ----
+# Figures about THIS day and figures that are 'typical' (baseline) are kept apart on purpose: the typical peak may be
+# quoted only in a sentence that says it is typical. _TYPICAL_CUE lists the words that count as saying so.
 TYPICAL_COLS = ("baseline_kwh", "baseline_peak_kw", "baseline_baseload_kw")
 _TYPICAL_CUE = re.compile(r"\b(typical|typically|usual|usually|normal|normally|baseline|expected|comparable|similar|ordinary)\b", re.I)
 
 
+# Put values into a set, using absolute values (a '-0.8%' difference is written in prose as 'below ... 0.8%').
 def _add(bag: set[float], *vals) -> None:
     for v in vals:
         if v is not None:
             bag.add(abs(float(v)))
 
 
+# Read daily_metrics (building and per-meter), the day's anomalies, data gaps, and a few settings (e.g. the
+# minimum coverage figure, which a sentence may legitimately mention). Anomaly numbers are kept PER FLAG: a note about
+# one flag may quote only its own flag's numbers plus the building figures.
 def load_permitted(conn: sqlite3.Connection, settings: Settings, day: str) -> dict:
     """Read permitted numbers directly from the database (independent of facts.build_facts)."""
     cat = {c: set() for c in ("pct", "kwh", "kw")}        # this-day figures by kind of quantity
@@ -145,6 +177,10 @@ def load_permitted(conn: sqlite3.Connection, settings: Settings, day: str) -> di
             "meters": len(meter_rows), "meter_rows": [dict(r) for r in meter_rows]}
 
 
+# THE precision rule. A figure is supported only if it equals a database figure AS WRITTEN. A whole number must match
+# a value that really is whole (a count, an interval total). A decimal must match to its decimal places. Rounding
+# 2,529.7 to 2,530 is rejected on purpose: with hundreds of figures around, a rounded number could match something
+# by coincidence and hide an invented one.
 def _supported(value: float, decimals: int, bag: set[float]) -> bool:
     """A figure is supported when it equals a database figure *as written*.
 
@@ -157,6 +193,8 @@ def _supported(value: float, decimals: int, bag: set[float]) -> bool:
     return any(round(a, decimals) == round(v, decimals) for a in bag)
 
 
+# ---- Step 4: find every numeric expression in a piece of text ----
+# Dates and times are pulled out first and blanked, so the digits inside them are not counted again as plain numbers.
 def extract_tokens(text: str) -> list[tuple[str, str, float | None, int, str | None]]:
     """Return [(kind, raw, value, decimals, unit)] for every numeric expression in ``text``."""
     out: list[tuple[str, str, float | None, int, str | None]] = []
@@ -185,10 +223,15 @@ def extract_tokens(text: str) -> list[tuple[str, str, float | None, int, str | N
     return out
 
 
+# Split text into sentences, because the 'typical' cue word must be in the SAME sentence as the figure it explains.
 def _sentences(text: str) -> list[str]:
     return [x for x in re.split(r"(?<=[.!?])\s+", text) if x.strip()]
 
 
+# Check every numeric expression in one text field. For a plain number: does it match this day's figures, or only a
+# typical one? A figure that matches ONLY a typical value but is not in a sentence that says 'typical' is rejected,
+# so today's peak can never be silently replaced by the typical peak. Times must be times recorded for this day;
+# dates must be the report day; ratio words are always rejected.
 def check_text(text: str, field_name: str, day: str, bag: set[float], times: set[str], typ: set[float] | None = None,
                cat: dict | None = None, cat_typ: dict | None = None) -> list[NumberHit]:
     """Check every numeric expression in ``text``.
@@ -240,11 +283,18 @@ def check_text(text: str, field_name: str, day: str, bag: set[float], times: set
     return hits
 
 
+# ---- Step 5: wording checks that numbers alone cannot catch ----
+# Words that say 'higher' or 'lower', and phrases that say 'no gaps / complete'. Used to catch a summary that gets the
+# DIRECTION of a difference wrong, or claims complete data when readings are missing.
 _DIR_UP = re.compile(r"\b(above|higher|more than|over|exceed\w*|up on|increase\w*)\b", re.I)
 _DIR_DOWN = re.compile(r"\b(below|lower|less than|under|down on|decrease\w*|reduced?)\b", re.I)
 _NO_GAPS = re.compile(r"\b(no (data )?gaps?|no missing|complete|fully complete|full coverage|all (expected )?readings (were )?(received|present)|nothing (was )?missing)\b", re.I)
 
 
+# ---- Step 6: the full inspection, in order ----
+# 1 structure (does it match the form?)  2 status (must agree with the flags)  3 every number in the prose
+# 4 key_figures (must equal the database values)  5 flag notes (flags must exist, each described at most once,
+# every critical one covered)  6 claims (data completeness, direction of difference).
 def verify_summary(conn: sqlite3.Connection, settings: Settings, day: str, summary) -> Verification:
     v = Verification()
     shape = check_shape(summary)
@@ -256,6 +306,7 @@ def verify_summary(conn: sqlite3.Connection, settings: Settings, day: str, summa
     p["peak_time_set"] = {p["row"]["peak_time_local"]} if p["row"]["peak_time_local"] else set()
     row = p["row"]
 
+    # Status must be derived from the flags: any critical flag -> 'alert', else any warning -> 'attention', else 'normal'.
     # ---- status -----------------------------------------------------------
     n_crit = sum(1 for a in p["anomalies"].values() if a["severity"] == "critical")
     n_warn = len(p["anomalies"]) - n_crit
@@ -271,6 +322,8 @@ def verify_summary(conn: sqlite3.Connection, settings: Settings, day: str, summa
     for name, t in texts.items():
         v.numbers.extend(check_text(t, name, day, p["base"], p["times"], p["typ"], p["cat"], p["cat_typ"]))
 
+    # key_figures are the one place a writer gives a number as data rather than prose: each value must equal the database
+    # value at the display precision for that figure.
     # ---- key figures ------------------------------------------------------
     seen: set[str] = set()
     for i, kf in enumerate(summary["key_figures"]):
@@ -306,6 +359,8 @@ def verify_summary(conn: sqlite3.Connection, settings: Settings, day: str, summa
     if missing:
         v.problems.append("Critical flag(s) not described: " + ", ".join(f"#{m}" for m in missing) + ".")
 
+    # Claims: 'no gaps' when readings are missing is a falsehood with no digits in it, so it is caught by wording.
+    # The direction check only looks at sentences that quote the day-vs-typical figure, to avoid false alarms.
     # ---- claims -----------------------------------------------------------
     gaps_exist = p["gaps"]["n"] > 0 or row["coverage_pct"] < 99.95
     if gaps_exist and _NO_GAPS.search(summary["data_quality"]):
@@ -334,6 +389,8 @@ def verify_summary(conn: sqlite3.Connection, settings: Settings, day: str, summa
     return v
 
 
+# Turn the problems into a short note for the writer's next attempt: what failed and the reminder to copy numbers
+# only from the fact sheet. Capped at 12 problems so the message stays focused.
 def feedback_text(v: Verification) -> str:
     return "Your previous summary failed verification against the database:\n- " + "\n- ".join(v.problems[:12]) + \
         "\nRewrite it using ONLY numbers copied from the fact sheet. Do not compute, estimate or round new numbers."

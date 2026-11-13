@@ -14,6 +14,11 @@ night_baseload_high                    average overnight kW vs typical overnight
 flatline                               a meter repeating the identical value (stuck / frozen)
 low_coverage                           too many expected readings missing for the day
 """
+# WHERE THIS FITS: the smoke alarm. analysis.py has already weighed each day and saved the numbers; detect() takes
+# those numbers and asks "is any of this unusual enough to ring?". It never touches the database or the AI.
+# WHAT GOES IN, WHAT COMES OUT: IN = one ScopeInput per meter (plus the building) holding that day's metrics, kW
+# points and typical-day curve, and the thresholds from Settings. OUT = a list of Anomaly objects; analysis.py
+# saves them and the summary writer and web pages read them later.
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -24,6 +29,8 @@ from . import fmt
 from .settings import Settings
 from .timeutil import hhmm, hhmm_to_minutes, minutes_of_day
 
+# Catalogue of rule names -> plain title, category (energy / demand / data) and the "what to do next" advice shown
+# to staff. To add a rule: add it here, then raise it from detect() below.
 RULES: dict[str, dict[str, str]] = {
     "daily_energy_high": {"title": "Daily energy high", "category": "energy",
                           "advice": "Check whether heating, cooling or equipment ran longer or harder than usual."},
@@ -44,6 +51,8 @@ RULES: dict[str, dict[str, str]] = {
 }
 
 
+# One flag raised by a rule: what (rule), where (scope), when (start/end), the numbers (observed vs expected vs
+# threshold) and a ready-written sentence. start/end are UTC; start_local/end_local are for display.
 @dataclass
 class Anomaly:
     day: str
@@ -56,6 +65,8 @@ class Anomaly:
     end_local: str
     all_day: bool
     duration_hours: float
+    # observed = what we measured; expected = the typical value; threshold = the line that was crossed;
+    # deviation_pct = how far observed is from expected, in percent (negative = below).
     observed: float | None
     expected: float | None
     threshold: float | None
@@ -68,6 +79,7 @@ class Anomaly:
         return RULES[self.rule]["category"]
 
 
+# Everything detect() needs to know about one scope (a meter, or the building) for one day. analysis.py fills it in.
 @dataclass
 class ScopeInput:
     scope: str
@@ -80,6 +92,8 @@ class ScopeInput:
     is_building: bool = False
 
 
+# Ratio -> severity. E.g. with warn = 1.25 and critical = 1.5: ratio 1.30 -> "warning", 1.60 -> "critical",
+# 1.10 -> None (no flag).
 def _sev_high(ratio: float, warn: float, crit: float) -> str | None:
     if ratio >= crit:
         return "critical"
@@ -88,28 +102,38 @@ def _sev_high(ratio: float, warn: float, crit: float) -> str | None:
     return None
 
 
+# Runs every rule over every scope for one day. The pattern throughout: ratio = today's number / typical number,
+# then compare with a warn line and a critical line from settings. Worked example: typical day 2,200 kWh and warn
+# 1.25 -> a warning at 2,750 kWh. No baseline (a new system) -> the ratio rules are quietly skipped.
 def detect(day: str, day_type: str, scopes: list[ScopeInput], s: Settings,
            day_start: datetime, day_end: datetime, slots: list[datetime]) -> list[Anomaly]:
     tz = s.tz
     ih = s.interval_hours
+    # One interval (e.g. 15 minutes) as a timedelta: used to find "the next slot" and to turn a slot's start into its end.
     step = timedelta(seconds=s.interval_seconds)
     out: list[Anomaly] = []
     all_hours = (day_end - day_start).total_seconds() / 3600.0
     ns, ne = hhmm_to_minutes(s["analysis.night_start"]), hhmm_to_minutes(s["analysis.night_end"])
 
+    # Small helper that builds an Anomaly and adds it to `out`, filling in the local times and the duration for us.
     def mk(sc: ScopeInput, rule: str, sev: str, start: datetime, end: datetime, all_day: bool,
            obs, exp, thr, dev, unit: str, msg: str) -> None:
         out.append(Anomaly(day, sc.scope, rule, sev, start, end, hhmm(start, tz), hhmm(end, tz), all_day,
                            (end - start).total_seconds() / 3600.0, obs, exp, thr, dev, unit, msg))
 
+    # Go through each meter, and the building, one at a time.
     for sc in scopes:
         m, lab = sc.metrics, sc.label
         # ------------------------------------------------------------ ratio rules
+        # Ratio rules compare today with the baseline, so they need one: without a baseline the base_* values are None
+        # and the rule is skipped.
         if sc.check_ratio_rules:
             base_kwh, base_peak, base_load = m.get("baseline_kwh"), m.get("baseline_peak_kw"), m.get("baseline_baseload_kw")
             total, peak = m.get("total_kwh"), m.get("peak_kw")
+            # Don't judge the day's TOTAL when many readings are missing: a half-empty day would look falsely "low".
             cov_ok = m["coverage_pct"] >= s["data.min_coverage_pct"]
             if base_kwh and base_kwh > 0 and total is not None and cov_ok:
+                # Daily energy: today / typical. 1.30 means 30% above typical.
                 ratio = total / base_kwh
                 sev = _sev_high(ratio, s["anomaly.daily_high_warn"], s["anomaly.daily_high_critical"])
                 if sev:
@@ -118,26 +142,33 @@ def detect(day: str, day_type: str, scopes: list[ScopeInput], s: Settings,
                        base_kwh * s["anomaly.daily_high_warn"], dev, "kWh",
                        f"{lab} used {fmt.kwh(total)} kWh, {fmt.pct(dev)}% above its typical {day_type} level of {fmt.kwh(base_kwh)} kWh.")
                 else:
+                    # Not high, so check the other direction: unusually LOW use can mean an outage or a faulty meter. These low
+                    # thresholds are ratios below 1, e.g. a low-warn of 0.7 means "under 70% of typical".
                     sev_low = None
                     if ratio <= s["anomaly.daily_low_critical"]:
                         sev_low = "critical"
                     elif ratio <= s["anomaly.daily_low_warn"]:
                         sev_low = "warning"
                     if sev_low:
+                        # dev = how far below typical, as a positive percent for the message; it is stored as a negative number.
                         dev = (1 - ratio) * 100
                         mk(sc, "daily_energy_low", sev_low, day_start, day_end, True, total, base_kwh,
                            base_kwh * s["anomaly.daily_low_warn"], -dev, "kWh",
                            f"{lab} used {fmt.kwh(total)} kWh, {fmt.pct(dev)}% below its typical {day_type} level of {fmt.kwh(base_kwh)} kWh.")
+            # Peak demand: the same idea applied to the day's highest kW (the loudest moment of the concert).
             if base_peak and base_peak > 0 and peak is not None:
                 ratio = peak / base_peak
                 sev = _sev_high(ratio, s["anomaly.peak_high_warn"], s["anomaly.peak_high_critical"])
                 if sev:
+                    # Turn the stored peak timestamp text back into a UTC datetime; the flag lasts one interval from that moment.
                     pts = datetime.strptime(m["peak_ts_utc"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=day_start.tzinfo)
                     dev = (ratio - 1) * 100
                     mk(sc, "peak_demand_high", sev, pts, pts + step, False, peak, base_peak,
                        base_peak * s["anomaly.peak_high_warn"], dev, "kW",
                        f"{lab} peaked at {fmt.kw(peak)} kW at {hhmm(pts, tz)}, {fmt.pct(dev)}% above its typical peak of {fmt.kw(base_peak)} kW.")
             # overnight baseload
+            # Only the points inside the night window (local time), so the message can say when the high overnight use
+            # started and ended. This is the baseload rule: has the fridge hum got louder than usual?
             night_pts = [(t, k) for t, k in sc.points if ns <= minutes_of_day(t, tz) < ne]
             if base_load and base_load > 0 and m.get("night_baseload_kw") is not None and night_pts:
                 load = m["night_baseload_kw"]
@@ -152,16 +183,24 @@ def detect(day: str, day_type: str, scopes: list[ScopeInput], s: Settings,
                        f"Overnight demand on {lab} averaged {fmt.kw(load)} kW ({hhmm(w_start, tz)} to {hhmm(w_end, tz)}), "
                        f"{fmt.pct(dev)}% above the typical {fmt.kw(base_load)} kW.")
             # interval spikes
+            # Spike rule: compare each reading with the typical kW for the SAME time of day. Needs the typical-day curve
+            # (None when there is no baseline). Three passes: find high readings, group neighbours into runs, keep long runs.
             if sc.typical:
                 warn, crit = s["anomaly.spike_warn"], s["anomaly.spike_critical"]
                 min_ex, min_len = s["anomaly.spike_min_excess_kw"], s["anomaly.spike_min_intervals"]
                 flagged: list[tuple[datetime, float, float]] = []
+                # A reading counts only if BOTH (a) it is at least `warn` x typical and (b) it exceeds typical by at least
+                # spike_min_excess_kw. Part (b) stops tiny wobbles on a small load from ringing the alarm. E.g. typical 10 kW,
+                # warn 1.5x, min excess 5 kW: 16 kW counts (1.6x and +6 kW); 14 kW does not (only +4 kW).
                 for t, k in sc.points:
                     typ = sc.typical.get(hhmm(t, tz))
+                    # Skip times with no typical value, or a near-zero one (a ratio against ~0 means nothing).
                     if typ is None or typ < 0.1:
                         continue
                     if k >= typ * warn and k - typ >= min_ex:
                         flagged.append((t, k, typ))
+                # Group consecutive flagged readings: if one starts exactly one interval after the previous, it extends the
+                # current run; otherwise it starts a new run.
                 runs: list[list[tuple[datetime, float, float]]] = []
                 for f in flagged:
                     if runs and f[0] - runs[-1][-1][0] == step:
@@ -169,8 +208,10 @@ def detect(day: str, day_type: str, scopes: list[ScopeInput], s: Settings,
                     else:
                         runs.append([f])
                 for run in runs:
+                    # A single blip is ignored: a spike must last at least spike_min_intervals readings.
                     if len(run) < min_len:
                         continue
+                    # Describe the run by its biggest reading. Severity is "critical" if ANY reading in it reached the critical ratio.
                     t_max, k_max, typ_max = max(run, key=lambda x: x[1])
                     worst = max(k / typ for _, k, typ in run)
                     sev = "critical" if worst >= crit else "warning"
@@ -181,6 +222,8 @@ def detect(day: str, day_type: str, scopes: list[ScopeInput], s: Settings,
                        f"{fmt.pct(dev)}% above the {fmt.kw(typ_max)} kW typical for that time of day.")
 
         # ------------------------------------------------------- absolute peak limit
+        # Optional hard cap on the building's peak kW; 0 or less switches it off. It needs no baseline, just a fixed line,
+        # so a breach is always "critical".
         limit = s["anomaly.peak_kw_limit"]
         if sc.is_building and limit > 0 and m.get("peak_kw") is not None and m["peak_kw"] > limit:
             pts = datetime.strptime(m["peak_ts_utc"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=day_start.tzinfo)
@@ -189,16 +232,23 @@ def detect(day: str, day_type: str, scopes: list[ScopeInput], s: Settings,
                f"{lab} peaked at {fmt.kw(m['peak_kw'])} kW at {hhmm(pts, tz)}, {fmt.pct(dev)}% above the configured limit of {fmt.kw(limit)} kW.")
 
         # ----------------------------------------------------------- data rules
+        # Data-quality rules: can we trust the readings themselves? Real meters only (the building row is skipped).
         if sc.check_data_rules:
             cov = m["coverage_pct"]
             if cov < s["data.min_coverage_pct"]:
+                # Below the minimum coverage -> flag. Under 50% is critical, otherwise warning. E.g. 40 of 96 intervals = 41.7%.
                 sev = "critical" if cov < 50 else "warning"
                 mk(sc, "low_coverage", sev, day_start, day_end, True, cov, 100.0, s["data.min_coverage_pct"], cov - 100.0, "%",
                    f"{lab} delivered {fmt.pct(cov)}% of the expected readings ({m['intervals_present']} of {m['intervals_expected']} intervals).")
+            # Flatline rule: a real meter's kW wobbles a little every interval, so the identical value many times in a row
+            # suggests a frozen meter. Values below flatline_ignore_below_kw are ignored (a quiet load can sit flat honestly).
             n_flat = s["anomaly.flatline_intervals"]
             ignore = s["anomaly.flatline_ignore_below_kw"]
+            # run = the current streak of identical readings.
             run: list[tuple[datetime, float]] = []
 
+            # Called when a streak ends: if it was long enough (>= flatline_intervals) record one warning. `run=run` binds
+            # this scope's list at definition time, since `run` is created afresh for each scope.
             def flush(run=run) -> None:
                 if len(run) >= n_flat and run[0][1] >= ignore:
                     st, en = run[0][0], run[-1][0] + step
@@ -206,6 +256,8 @@ def detect(day: str, day_type: str, scopes: list[ScopeInput], s: Settings,
                        f"{lab} reported the same value ({fmt.kw(run[0][1])} kW) for {len(run)} consecutive intervals "
                        f"({hhmm(st, tz)} to {hhmm(en, tz)}); the meter may be stuck.")
 
+            # Extend the streak when the next reading is exactly one interval later and (almost) identical (1e-9 tolerance
+            # for float noise). Otherwise close the streak, then start a new one.
             for t, k in sc.points:
                 if run and t - run[-1][0] == step and abs(k - run[-1][1]) <= 1e-9:
                     run.append((t, k))
@@ -213,5 +265,6 @@ def detect(day: str, day_type: str, scopes: list[ScopeInput], s: Settings,
                     flush()
                     run.clear()
                     run.append((t, k))
+            # Close any streak still open at the end of the day.
             flush()
     return out

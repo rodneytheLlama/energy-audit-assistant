@@ -1,12 +1,22 @@
 """The fixed summary fields.  ``SUMMARY_SCHEMA`` is sent to the model as the tool's input schema;
 ``check_shape`` enforces the same rules locally so a non-conforming reply never reaches the verifier."""
+# WHERE THIS FITS: step 2.  This is "the form with labelled boxes": the writer must fill in exactly these
+# boxes (headline, status, overview ...) and nothing else, so the reply is predictable and checkable.
+# WHAT GOES IN, WHAT COMES OUT: SUMMARY_SCHEMA is data (sent to the AI); check_shape(reply) returns a
+# list of problems, empty when the reply fits the form.
+# Two copies of the rules exist on purpose: the schema tells the AI what to do, and check_shape()
+# enforces it locally in case the reply ignored the request.
 from __future__ import annotations
 
 from .facts import FIGURES
 
+# The only three allowed values for the status box, and the cap on how many suggested actions are shown.
 STATUSES = ("normal", "attention", "alert")
 MAX_ACTIONS = 4
 
+# The form itself, in JSON Schema format.  Handy things to notice: "additionalProperties": False means
+# no extra boxes may be invented; "enum" means the answer must be picked from a fixed list (so key_figures
+# can only name keys from FIGURES); "maxLength" keeps the text short; "description" is a hint for the AI.
 SUMMARY_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
@@ -28,11 +38,15 @@ SUMMARY_SCHEMA = {
 }
 
 
+# Job: a strict, dependency-free (no extra libraries) check of the reply's structure only: right boxes,
+# right types, sensible lengths.  It does not look at whether numbers are TRUE; that is verify.py's job.
+# It returns messages written so they can be fed back to the writer when it retries.
 def check_shape(obj) -> list[str]:
     """Return a list of structural problems (empty list = conforms)."""
     errs: list[str] = []
     if not isinstance(obj, dict):
         return ["The reply is not a JSON object."]
+    # ---- Step 1: are all the boxes present, and no unknown extras? (stop early if not) ----
     req = SUMMARY_SCHEMA["required"]
     props = SUMMARY_SCHEMA["properties"]
     for k in req:
@@ -44,18 +58,21 @@ def check_shape(obj) -> list[str]:
     if errs:
         return errs
 
+    # Small helper: a text box must be a non-blank string no longer than its limit.
     def s(name, v, mx):
         if not isinstance(v, str) or not v.strip():
             errs.append(f"'{name}' must be a non-empty string.")
         elif len(v) > mx:
             errs.append(f"'{name}' is longer than {mx} characters.")
 
+    # ---- Step 2: check each box in turn ----
     s("headline", obj["headline"], 160)
     s("overview", obj["overview"], 700)
     s("data_quality", obj["data_quality"], 400)
     if obj["status"] not in STATUSES:
         errs.append(f"'status' must be one of {', '.join(STATUSES)}.")
     kf = obj["key_figures"]
+    # Note: True/False count as numbers in Python, so booleans are rejected explicitly below.
     if not isinstance(kf, list) or len(kf) > 8:
         errs.append("'key_figures' must be a list of at most 8 items.")
     else:
