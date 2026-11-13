@@ -1,4 +1,5 @@
 {% extends "base.html" %}{% from "_m.html" import csrf with context %}{% block title %}System{% endblock %}{% block content %}
+{# PAGE: Administration > System. Counts of what is stored, plus backup and maintenance buttons (each a form with a CSRF token). #}
 <h1>Administration</h1>{% include "_admin_nav.html" %}
 <dl class="facts">
   <div><dt>Readings stored</dt><dd class="num">{{ st.readings|num(0) }}</dd></div>

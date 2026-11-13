@@ -4,6 +4,11 @@ The first group of tests uses its own, deliberately simple number checker (plain
 energyaudit/summary/verify.py, so the production verifier is not marking its own homework.
 The second group tampers with good summaries in every way we can think of; each must be rejected.
 """
+# HOW TO READ THIS FILE: it is the EVIDENCE for the project's central promise - every number in a summary comes from the
+# database. Four groups: (1) an independent number-checker written in plain SQL and regex that shares NO code with
+# verify.py ('not marking its own homework'), run over the 30 held-out days; (2) tampering tests: take a good summary,
+# corrupt it in 25 different ways, and each must be rejected; (3) the generate -> verify -> retry -> fall back loop;
+# (4) the Claude provider, tested with the network replaced by a fake so no API key or cost is involved.
 from __future__ import annotations
 
 import copy
@@ -19,10 +24,13 @@ from energyaudit.summary.providers import ClaudeProvider, ProviderError, Provide
 from energyaudit.summary.schema import check_shape
 from energyaudit.summary.verify import verify_summary
 
+# Three days from the sample data used as fixtures: one with critical flags, one with a data gap, one quiet day.
 CRIT_DAY, GAP_DAY, QUIET_DAY = "2026-09-16", "2026-08-18", "2026-10-10"
 
 
 # ---------------------------------------------------------------- an independent checker (test-only)
+# Every number a summary for this day is allowed to contain, collected with plain SQL (rounded to 0, 1 and 2 decimals so
+# the test is lenient about display rounding but strict about the value itself).
 def db_numbers(conn, day):
     """Every number a summary for ``day`` may contain, gathered with plain SQL."""
     nums = set()
@@ -49,17 +57,20 @@ def db_numbers(conn, day):
     return nums
 
 
+# Pull every number out of a text with a simple regex, skipping clock times and dates (those are checked elsewhere).
 def numbers_in(text):
     text = re.sub(r"\b\d{1,2}:\d{2}\b", " ", text)                                                    # clock times: checked separately
     text = re.sub(r"\b\d{1,2} (January|February|March|April|May|June|July|August|September|October|November|December) \d{4}\b", " ", text)
     return [float(x.replace(",", "")) for x in re.findall(r"\d[\d,]*\.?\d*", text) if x.strip(",.")]
 
 
+# Join all the prose fields of a summary into one string for scanning.
 def all_text(summary):
     parts = [summary["headline"], summary["overview"], summary["data_quality"], *summary["actions"], *[n["note"] for n in summary["anomaly_notes"]]]
     return " ".join(parts)
 
 
+# The 30 'exam' days: the final 30 days of the sample data, never used when the thresholds, prompts and checker were built.
 def held_out_days(loaded):
     ctx, info, _ = loaded
     conn = ctx.connect()
@@ -68,6 +79,9 @@ def held_out_days(loaded):
     return days
 
 
+# THE KEY EVIDENCE TEST. For each of the 30 held-out days: write the summary, require it verified, then use the
+# INDEPENDENT checker to confirm every number appears in the database, and every key figure equals its database value.
+# More than 250 figures are checked in total, so it is a substantial sample and not a handful.
 def test_thirty_held_out_days_every_number_matches_the_database(loaded):
     ctx, info, _ = loaded
     conn = ctx.connect()
@@ -89,6 +103,8 @@ def test_thirty_held_out_days_every_number_matches_the_database(loaded):
     conn.close()
 
 
+# Cross-check the two checkers on a deliberately bad summary (an invented 'savings of 317.9 kWh'): both must reject it,
+# and 317.9 really is absent from the database.
 def test_production_verifier_and_independent_checker_agree_on_bad_numbers(loaded):
     ctx, *_ = loaded
     conn = ctx.connect()
@@ -102,6 +118,10 @@ def test_production_verifier_and_independent_checker_agree_on_bad_numbers(loaded
 
 
 # ---------------------------------------------------------------- tampering must be caught
+# A catalogue of ways to corrupt a good summary. Each entry is a tiny function that damages it differently: change a
+# number, wrong status, a made-up flag id, drop a critical flag, flip 'above' to 'below', the wrong date, a key figure
+# off by 0.1, quote another flag's note, an invented number, a derived percentage, 'double', a number WORD, an
+# unrecorded time, a missing/extra/wrong-typed field, too many actions, an unknown figure key, true as a number...
 def tamper_cases():
     def num(sm):
         sm["overview"] = re.sub(r"(\d,\d{3}\.)(\d)", lambda m: m.group(1) + str((int(m.group(2)) + 3) % 10), sm["overview"], count=1)
@@ -146,6 +166,7 @@ def tamper_cases():
     }
 
 
+# Run every corruption through the production verifier. EXPECTED: each is rejected, i.e. no corruption slips through.
 @pytest.mark.parametrize("name", list(tamper_cases()))
 def test_tampered_summary_is_rejected(loaded, name):
     ctx, *_ = loaded
@@ -162,6 +183,8 @@ def test_tampered_summary_is_rejected(loaded, name):
     conn.close()
 
 
+# A claim with no digits in it: saying the data is complete on a day with a known gap (and the reverse: reporting missing
+# data on a perfect day). The verifier must catch wording-only falsehoods too.
 def test_false_claim_of_complete_data_is_rejected(loaded):
     ctx, *_ = loaded
     conn = ctx.connect()
@@ -177,6 +200,8 @@ def test_false_claim_of_complete_data_is_rejected(loaded):
     conn.close()
 
 
+# The 'as written' rule: the exact total or the same total without a thousands comma passes; a ROUNDED total (2,530
+# instead of 2,529.7), or a total off by even 0.1, is rejected.
 def test_precision_rules(loaded):
     ctx, *_ = loaded
     conn = ctx.connect()
@@ -195,6 +220,7 @@ def test_precision_rules(loaded):
     conn.close()
 
 
+# A day that was BELOW typical must not be described as 'above'. Swapping the word makes the verifier raise a Direction problem.
 def test_direction_is_checked_against_the_sign(loaded):
     ctx, *_ = loaded
     conn = ctx.connect()
@@ -210,6 +236,8 @@ def test_direction_is_checked_against_the_sign(loaded):
 
 
 # ---------------------------------------------------------------- the generate / verify / retry / fall back loop
+# A scripted fake writer: each call returns the next prepared answer (or raises a prepared error). It records how many times
+# it was called and what feedback it received, so tests can watch the retry loop.
 class Script:
     name = "scripted"
     model = "script"
@@ -226,16 +254,20 @@ class Script:
         return ProviderResult(step(facts, settings) if callable(step) else copy.deepcopy(step), "script", 10, 5)
 
 
+# A correct summary (from the template writer).
 def good_of(facts, s):
     return TemplateProvider().generate(facts, s).summary
 
 
+# A summary with one invented number appended ('savings of 317.9 kWh'), guaranteed to fail verification.
 def bad_of(facts, s):
     sm = good_of(facts, s)
     sm["overview"] += " Savings of 317.9 kWh were possible."
     return sm
 
 
+# SCENARIO: first draft bad, second good. EXPECTED: published after 2 attempts, no fallback; the first call had no feedback,
+# the second received feedback naming the bad number (317.9) and the reminder 'ONLY numbers copied'.
 def test_retry_gets_specific_feedback_and_then_publishes(loaded):
     ctx, *_ = loaded
     conn = ctx.connect()
@@ -248,6 +280,7 @@ def test_retry_gets_specific_feedback_and_then_publishes(loaded):
     conn.close()
 
 
+# SCENARIO: the writer fails every time. EXPECTED: after 3 attempts the template summary is published instead (verified, fallback used).
 def test_persistent_failure_falls_back_to_the_template(loaded):
     ctx, *_ = loaded
     conn = ctx.connect()
@@ -257,6 +290,7 @@ def test_persistent_failure_falls_back_to_the_template(loaded):
     conn.close()
 
 
+# With fallback switched off, a failing summary is stored as NOT verified and is never offered as the current one.
 def test_without_fallback_nothing_unverified_is_published(loaded):
     ctx, *_ = loaded
     conn = ctx.connect()
@@ -269,6 +303,7 @@ def test_without_fallback_nothing_unverified_is_published(loaded):
     conn.close()
 
 
+# A network/API failure (HTTP 529 overloaded) does not crash anything: the error is recorded and the template takes over.
 def test_provider_errors_are_survivable(loaded):
     ctx, *_ = loaded
     conn = ctx.connect()
@@ -278,6 +313,7 @@ def test_provider_errors_are_survivable(loaded):
     conn.close()
 
 
+# 'raw' mode (used by the evaluation) makes exactly ONE unchecked attempt: it shows what a user would get with no guard.
 def test_raw_mode_makes_one_unchecked_attempt(loaded):
     ctx, *_ = loaded
     conn = ctx.connect()
@@ -288,6 +324,8 @@ def test_raw_mode_makes_one_unchecked_attempt(loaded):
     conn.close()
 
 
+# The practice dummy with a 90% slip rate makes most raw drafts bad (at least 20 of 30), yet the guarded loop still publishes
+# all 30, each fully verified with 0 unsupported figures.
 def test_simulated_writer_is_caught_and_repaired(loaded):
     ctx, *_ = loaded
     conn = ctx.connect()
@@ -305,6 +343,7 @@ def test_simulated_writer_is_caught_and_repaired(loaded):
     conn.close()
 
 
+# After a day is re-measured, its old summary is marked 'stale' (out of date) so old text cannot describe new figures.
 def test_stored_summary_goes_stale_when_figures_change(loaded, tmp_path):
     import shutil
     from energyaudit.analysis import analyse_days
@@ -323,6 +362,7 @@ def test_stored_summary_goes_stale_when_figures_change(loaded, tmp_path):
     conn.close()
 
 
+# Asking for a summary of a day with no data returns nothing instead of inventing something.
 def test_no_summary_for_a_day_without_metrics(loaded):
     ctx, *_ = loaded
     conn = ctx.connect()
@@ -331,6 +371,7 @@ def test_no_summary_for_a_day_without_metrics(loaded):
 
 
 # ---------------------------------------------------------------- the Claude provider (no network: urlopen is replaced)
+# A stand-in for the web response from the AI service, so tests run with no network.
 class FakeResp:
     def __init__(self, payload):
         self.payload = payload
@@ -345,6 +386,9 @@ class FakeResp:
         return False
 
 
+# Inspect what we WOULD send to the AI: the reply is forced through the 'submit_summary' tool; its schema forbids extra
+# fields; the rules and the admin's style note are in the instructions; feedback is passed along; the API key travels only
+# in a header (never in the body); the URL and timeout come from settings.
 def test_claude_request_is_structured_and_forced(loaded, monkeypatch):
     import urllib.request
     ctx, *_ = loaded
@@ -371,6 +415,8 @@ def test_claude_request_is_structured_and_forced(loaded, monkeypatch):
     conn.close()
 
 
+# Every kind of failure (HTTP 429, no route to the server, a reply without the structured part, no API key) becomes a clean
+# ProviderError instead of an unhandled crash.
 def test_claude_failures_become_provider_errors(loaded, monkeypatch):
     import io
     import urllib.request
@@ -397,6 +443,7 @@ def test_claude_failures_become_provider_errors(loaded, monkeypatch):
     conn.close()
 
 
+# 'auto' picks the template without an API key and Claude with one; a named provider always wins.
 def test_provider_selection(loaded, monkeypatch):
     from energyaudit.summary.providers import make_provider
     ctx, *_ = loaded
@@ -407,6 +454,8 @@ def test_provider_selection(loaded, monkeypatch):
     assert make_provider(s).name == "claude" and make_provider(s, "template").name == "template"
 
 
+# The 'swap' blind spot: today's peak and the typical peak are BOTH real numbers, but quoting the typical one AS today's must
+# fail. Quoting it as 'a typical peak' passes.
 def test_typical_figure_passed_off_as_this_days_is_rejected(loaded):
     """The 'swap' blind spot: both numbers are real, but the role is wrong."""
     ctx, *_ = loaded
@@ -430,6 +479,8 @@ def test_typical_figure_passed_off_as_this_days_is_rejected(loaded):
     conn.close()
 
 
+# Whole numbers must match values that really are whole (e.g. a flag count). '97 critical flags' fails; ratio phrases like
+# '112% of typical' and '98 percent of the usual level' are rejected.
 def test_whole_numbers_must_be_whole_in_the_database(loaded):
     ctx, *_ = loaded
     conn = ctx.connect()

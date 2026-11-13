@@ -1,3 +1,4 @@
+{# SHARED PIECE: the row of tabs at the top of every Administration page. Each tab is drawn only if the signed-in user holds the matching key (can('admin.users') etc.); the current page's tab is marked aria-current. #}
 <nav class="tabs" aria-label="Administration">
   {% if can('admin.system') %}<a href="{{ url_for('admin_home') }}"{% if request.endpoint == 'admin_home' %} aria-current="true"{% endif %}>System</a>{% endif %}
   {% if can('admin.users') %}<a href="{{ url_for('admin_users') }}"{% if request.endpoint == 'admin_users' %} aria-current="true"{% endif %}>Users</a>{% endif %}

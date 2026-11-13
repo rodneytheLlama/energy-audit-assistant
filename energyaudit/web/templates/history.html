@@ -1,4 +1,5 @@
 {% extends "base.html" %}{% from "_m.html" import pill with context %}{% block title %}History{% endblock %}{% block content %}
+{# PAGE: the trend over the last 30/60/90/180 days: a chart and a table of daily totals, each linking to that day's report. #}
 <h1>History</h1>
 <nav class="tabs" aria-label="Range">{% for n in (30, 60, 90, 180) %}<a href="{{ url_for('history', span=n) }}"{% if span == n %} aria-current="true"{% endif %}>{{ n }} days</a>{% endfor %}</nav>
 <figure class="chartbox">{{ chart }}</figure>

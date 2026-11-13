@@ -1,4 +1,5 @@
 {% extends "base.html" %}{% from "_m.html" import pill, csrf, rule_title with context %}
+{# PAGE: the main daily report. Top to bottom: the headline and status, the AI (or template) summary with its verification badge, key figures, the load chart, flags for the day, then per-meter details. Everything shown is read from the database. #}
 {% block title %}{{ r.date|longdate }}{% endblock %}
 {% block content %}
 {% set m = r.m %}

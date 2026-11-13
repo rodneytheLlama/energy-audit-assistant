@@ -1,5 +1,9 @@
 """Tiny Markdown renderer for the project's own docs (headings, lists, tables, code, bold, inline code, links).
 Only trusted files shipped in docs/ are rendered with it; text is HTML-escaped first."""
+# WHERE THIS FITS: a tiny translator for the Help pages. The written guides in docs/ are Markdown (plain text with
+# # headings, - bullets and | tables |). This file turns them into HTML. It is deliberately small instead of pulling in
+# a big library, and it ESCAPES all text first, so even if a doc contained '<script>' it would show as harmless text.
+# WHAT GOES IN: Markdown text. WHAT COMES OUT: ready-to-insert HTML plus a table of contents (level, anchor id, title).
 from __future__ import annotations
 
 import re
@@ -8,6 +12,8 @@ from html import escape
 from markupsafe import Markup
 
 
+# Handle formatting INSIDE a line, after escaping: `code`, **bold**, *italic*, and links (only http(s) or
+# #anchor links are allowed, so nobody can slip in a 'javascript:' link).
 def _inline(t: str) -> str:
     t = escape(t)
     t = re.sub(r"`([^`]+)`", r"<code>\1</code>", t)
@@ -17,10 +23,15 @@ def _inline(t: str) -> str:
     return t
 
 
+# Turn a heading into a URL-friendly anchor id: 'Energy maths' -> 'energy-maths'. Used so the contents list can link to it.
 def slug(t: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", re.sub(r"<[^>]+>", "", t).lower()).strip("-")
 
 
+# Read the document line by line and decide what each line starts. In order of checking: a ``` fence starts a code
+# block; # starts a heading (levels 2-3 also go into the table of contents); a |table| needs a divider row beneath;
+# - or 1. starts a list; > starts a quote; a blank line is skipped; anything else is a paragraph that continues until
+# the next special line.
 def render(text: str) -> tuple[Markup, list[tuple[int, str, str]]]:
     lines = text.splitlines()
     out: list[str] = []

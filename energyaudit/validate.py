@@ -12,6 +12,12 @@ What is checked (every problem becomes an *issue* that is stored and shown to th
 * **duplicates** - identical repeats are dropped; conflicting repeats follow the configured policy
 * **gaps** - missing intervals inside the file's range are reported per meter and day
 """
+# WHERE THIS FITS: this is the INSPECTOR at the kitchen door (station 2). A raw CSV file arrives as bytes;
+# parse_csv() turns it into clean Reading objects plus a list of Issues describing everything that was wrong.
+# WHAT GOES IN: the file's bytes and the Settings (column names, time zone, interval length, limits).
+# WHAT COMES OUT: a ParseResult. Nothing is saved here; ingest.py does the saving.
+# GUIDING RULE: never silently fix anything. A bad row is rejected and written down; a harmless oddity is
+# recorded as a warning/info so the user can see exactly what happened.
 from __future__ import annotations
 
 import csv
@@ -26,11 +32,18 @@ from .settings import Settings
 from .timeutil import UTC, fmt_utc, local_day
 from .units import parse_unit, to_kw_kwh
 
+# ---- Small building blocks ----
+# Names for the delimiter choices in settings.toml (csv.delimiter).
 _DELIMS = {"comma": ",", "semicolon": ";", "tab": "\t", "pipe": "|"}
+# Two patterns that recognise numbers written WITH thousands separators, so '1,234.5' (dot decimal) and
+# '1.234,5' (comma decimal) are accepted but a stray '12,5' in a dot-decimal file is rejected as ambiguous.
 _THOUSANDS_DOT = re.compile(r"^-?\d{1,3}(,\d{3})+(\.\d+)?$")      # 1,234.5
 _THOUSANDS_COMMA = re.compile(r"^-?\d{1,3}(\.\d{3})+(,\d+)?$")    # 1.234,5
 
 
+# ---- The three data shapes this module hands back ----
+# One good, fully converted reading: which meter, when, and BOTH forms of the value (kWh = energy used in
+# the interval, kW = average power). 'row' is the CSV line number, kept so messages can point at it.
 @dataclass
 class Reading:
     meter_id: str
@@ -40,6 +53,8 @@ class Reading:
     row: int
 
 
+# One thing the inspector noticed. 'kind' is a short code (e.g. 'gap'), 'severity' says how serious it is,
+# and 'count' says how many rows it covers (repeated problems are merged, see _Issues below).
 @dataclass
 class Issue:
     kind: str
@@ -52,6 +67,8 @@ class Issue:
     count: int = 1
 
 
+# Everything parse_csv() returns. If 'fatal' is set the whole file is unusable (e.g. a missing column) and
+# no readings should be stored.
 @dataclass
 class ParseResult:
     readings: list[Reading] = field(default_factory=list)
@@ -72,6 +89,7 @@ class ParseResult:
         return max(self.days, default=None)
 
 
+# ---- Collecting problems without drowning the user ----
 class _Issues:
     """Aggregates repeated problems so a 50,000-row file with one bad habit yields one line."""
 
@@ -97,6 +115,9 @@ class _Issues:
         return list(self._d.values())
 
 
+# ---- Reading the raw file ----
+# Excel on Windows often saves CSVs as cp1252 or with a hidden 'BOM' marker at the start. Try the common
+# encodings in order so that accents in meter names don't turn into garbage.
 def _decode(data: bytes) -> str:
     for enc in ("utf-8-sig", "cp1252"):
         try:
@@ -106,6 +127,8 @@ def _decode(data: bytes) -> str:
     return data.decode("utf-8", errors="replace")
 
 
+# Guess the separator by counting candidates in the header line (the most frequent wins). If the setting
+# is anything other than 'auto', trust the setting instead.
 def _detect_delimiter(text: str, choice: str) -> str:
     if choice != "auto":
         return _DELIMS[choice]
@@ -115,6 +138,8 @@ def _detect_delimiter(text: str, choice: str) -> str:
     return best if counts[best] > 0 else ","
 
 
+# Turn text like '1,234.5' or '1.234,5' into a float. The decimal mark comes from settings, because
+# '1,5' means one-and-a-half in much of Europe but fifteen hundred elsewhere. NaN/infinity are refused.
 def _parse_value(raw: str, decimal: str) -> float:
     s = raw.strip().replace(" ", "").replace(" ", "")
     if s == "":
@@ -136,10 +161,16 @@ def _parse_value(raw: str, decimal: str) -> float:
     return v
 
 
+# Raised for a local time that never happened (the hour skipped when clocks go FORWARD).
 class _NonExistent(ValueError):
     pass
 
 
+# ---- Reading times ----
+# Convert the timestamp text to UTC. Two daylight-saving traps are handled here:
+#   * clocks go forward: some local times do not exist -> raise _NonExistent (row rejected)
+#   * clocks go back: some local times happen twice -> flagged 'ambiguous'; the first one is assumed
+# If the text already carries an offset (or 'Z') it is converted directly and cannot be ambiguous.
 def _parse_ts(raw: str, fmt: str, tz) -> tuple[datetime, bool]:
     """Return (UTC datetime, ambiguous_local_time)."""
     s = raw.strip()
@@ -158,6 +189,9 @@ def _parse_ts(raw: str, fmt: str, tz) -> tuple[datetime, bool]:
     return aware.astimezone(UTC), ambiguous
 
 
+# ---- The main routine: one pass over the file, row by row ----
+# Think of it as the inspector opening each crate: check the label (meter), the date (timestamp), the
+# unit, the amount (value), then look for duplicates. At the end, look for missing deliveries (gaps).
 def parse_csv(data: bytes, settings: Settings) -> ParseResult:
     res = ParseResult()
     iss = _Issues()
@@ -165,6 +199,7 @@ def parse_csv(data: bytes, settings: Settings) -> ParseResult:
     tz = settings.tz
     step = settings.interval_seconds
     ih = settings.interval_hours
+    # Step 0: set up. 'step' is the interval length in seconds (900 for 15-minute meters).
     tol = settings["data.snap_tolerance_seconds"]
 
     if not data or not data.strip():
@@ -180,6 +215,8 @@ def parse_csv(data: bytes, settings: Settings) -> ParseResult:
         res.fatal = "The file has no header row."
         return res
 
+    # Step 1: find the columns we need by (case-insensitive) header name. If the supplier uses other names, the
+    # user maps them under [csv] in settings.toml; otherwise we stop with a message listing what we did find.
     names = [h.strip().lower() for h in header]
 
     def col(setting: str) -> int | None:
@@ -195,12 +232,14 @@ def parse_csv(data: bytes, settings: Settings) -> ParseResult:
                      f"{', '.join(repr(h.strip()) for h in header)}. If the supplier uses different names, "
                      f"map them under [csv] in config/settings.toml.")
         return res
+    # Some files have no unit column; then every value is assumed to be in data.default_unit (and we say so).
     default_unit_raw = settings["data.default_unit"]
     default_unit = parse_unit(default_unit_raw)
     if c_unit is None:
         iss.add("no_unit_column", "warning",
                 f"No unit column; every value is assumed to be in {default_unit_raw} (data.default_unit).")
 
+    # Step 2: the row loop. 'seen' remembers each (meter, time) already stored so we can spot duplicates.
     seen: dict[tuple[str, datetime], Reading] = {}
     fmt = settings["csv.timestamp_format"]
     decimal = settings["csv.decimal"]
@@ -209,6 +248,8 @@ def parse_csv(data: bytes, settings: Settings) -> ParseResult:
     keep_last = settings["data.duplicate_policy"] == "keep_last"
     width = len(header)
 
+    # Each pass of this loop handles one CSV line. Every failed check ends with 'continue' (skip the row) after
+    # recording an Issue; rows that pass every check are stored in 'seen'.
     for row in reader:
         if not any(c.strip() for c in row):
             continue
@@ -235,9 +276,14 @@ def parse_csv(data: bytes, settings: Settings) -> ParseResult:
                     meter, row=n)
             res.rows_rejected += 1
             continue
+        # Some meters stamp the END of an interval rather than the start. We always store the START, so shift back
+        # one interval if the file says it marks the end.
         if settings["data.timestamp_marks"] == "end":
             ts -= timedelta(seconds=step)
         loc = ts.astimezone(tz)
+        # Check the time sits on the interval grid (:00, :15, :30, :45 for 15-minute data). A tiny wobble (within
+        # data.snap_tolerance_seconds) is nudged onto the grid and noted as 'info'; a big one means the row can't be
+        # trusted and is rejected.
         secs = loc.hour * 3600 + loc.minute * 60 + loc.second + loc.microsecond / 1e6
         off = secs % step
         if off > 1e-6:
@@ -279,6 +325,8 @@ def parse_csv(data: bytes, settings: Settings) -> ParseResult:
                     meter, day, fmt_utc(ts), row=n)
             res.rows_rejected += 1
             continue
+        # Convert to both kW and kWh using the unit and interval length (see units.py), then apply the sanity checks:
+        # no negatives (unless allowed) and nothing absurdly large (a typo like an extra zero).
         kw, kwh = to_kw_kwh(value, unit, ih)
         if kw < 0 and not allow_neg:
             iss.add("negative_value", "error", "Negative reading rejected (data.allow_negative is off).",
@@ -294,6 +342,8 @@ def parse_csv(data: bytes, settings: Settings) -> ParseResult:
         if unit_raw.lower() not in ("kw", "kwh"):
             iss.add("unit_converted", "info", f"Values given in {unit_raw} were converted to kW / kWh.", meter, day, fmt_utc(ts))
         # --- duplicates --------------------------------------------------
+        # Duplicates: the same meter and time twice. Identical repeats are harmless and dropped. If the values
+        # DIFFER, the policy in settings decides which one wins ('keep_first' or 'keep_last'), and a warning is raised.
         key = (meter, ts)
         prev = seen.get(key)
         rd = Reading(meter, ts, kwh, kw, n)
@@ -313,6 +363,9 @@ def parse_csv(data: bytes, settings: Settings) -> ParseResult:
         days.add(day)
 
     # --- gaps inside the file's range, per meter ---------------------------
+    # Step 3: look for gaps. Sort each meter's times and check that neighbours are exactly one interval apart.
+    # If not, the difference tells us how many readings are missing. Only gaps INSIDE the file's own range are
+    # found here; a whole missing day at the edge cannot be detected from this file alone.
     by_meter: dict[str, list[datetime]] = defaultdict(list)
     for (m, ts) in seen:
         by_meter[m].append(ts)
@@ -325,6 +378,7 @@ def parse_csv(data: bytes, settings: Settings) -> ParseResult:
                 iss.add("gap", "warning", f"{n_missing} interval(s) missing between readings.", m,
                         local_day(first, tz), fmt_utc(first), count=n_missing, ts_end=fmt_utc(b))
 
+    # Step 4: tidy the output. Readings sorted by meter then time; issues sorted most serious first.
     res.readings = sorted(seen.values(), key=lambda r: (r.meter_id, r.ts))
     res.issues = sorted(iss.values(), key=lambda i: ({"error": 0, "warning": 1, "info": 2}[i.severity], i.kind, i.meter_id or "", i.day or ""))
     res.days = days

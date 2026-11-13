@@ -10,6 +10,9 @@ Writes eval/results/reader_study/
     key.json                   which of A/B is the AI summary: keep from readers until both have finished
 Protocol: docs/READER_STUDY.md.  Analyse with: python eval/analyse_ratings.py
 """
+# HOW TO READ THIS FILE: step 1 of the human reader study. For each held-out day it makes two summaries (one by the AI, one by the
+# plain template), shuffles which one is 'A' and which is 'B' so readers cannot tell, and writes: a reading pack for both
+# readers, two blank rating sheets, and a secret key saying which was the AI. Nobody opens key.json until both readers finish.
 from __future__ import annotations
 
 import argparse
@@ -26,9 +29,11 @@ from run_hallucination_eval import ROOT, build_env                      # noqa: 
 from energyaudit.summary import engine                                  # noqa: E402
 from energyaudit.summary.providers import ClaudeProvider, SimulatedProvider, TemplateProvider  # noqa: E402
 
+# Output folder for the study files.
 OUT = ROOT / "eval" / "results" / "reader_study"
 
 
+# Show both writers' summaries in exactly the same layout (headline, overview, flag notes, data line, actions) so only the wording differs.
 def render(sm: dict) -> str:
     """Identical layout for both writers, so readers compare wording, not formatting."""
     lines = [f"**{sm['headline']}**", "", sm["overview"], ""]
@@ -40,6 +45,7 @@ def render(sm: dict) -> str:
     return "\n".join(lines)
 
 
+# Command-line entry. Needs a real API key (a study of fake AI text would prove nothing); --allow-simulated exists only to rehearse the process.
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=30, help="how many of the held-out days (newest first)")
@@ -57,6 +63,7 @@ def main() -> int:
         else:
             print("No ANTHROPIC_API_KEY. A reader study needs real AI summaries; use --allow-simulated only to rehearse the process.", file=sys.stderr)
             return 2
+        # A seeded random generator so the A/B shuffle is repeatable but unpredictable to readers.
         rng = random.Random(a.seed)
         key: dict[str, dict] = {}
         blocks = ["# Daily summaries: which reads better?", "",
@@ -68,6 +75,7 @@ def main() -> int:
             ai_is_a = rng.random() < 0.5
             pair = {"A": ai_rec["summary"] if ai_is_a else tmpl["summary"], "B": tmpl["summary"] if ai_is_a else ai_rec["summary"]}
             m = conn.execute("SELECT total_kwh, baseline_kwh, peak_kw, peak_time_local FROM daily_metrics WHERE day=? AND scope='__BUILDING__'", (d,)).fetchone()
+            # A pair is 'usable' only if the AI draft passed verification on its own; if the guard swapped in the template, that day is not a fair AI-vs-template comparison and is excluded later.
             usable = ai_rec["provider"] != "template" and bool(ai_rec["verified"])
             key[d] = {"AI": "A" if ai_is_a else "B", "template": "B" if ai_is_a else "A", "ai_provider": ai_rec["provider"],
                       "ai_verified": bool(ai_rec["verified"]), "ai_fell_back_to_template": bool(ai_rec["fallback_used"]),
@@ -79,6 +87,7 @@ def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "summaries_for_readers.md").write_text("\n".join(blocks))
     (OUT / "key.json").write_text(json.dumps({"seed": a.seed, "simulated_ai": simulated, "days": key}, indent=2))
+    # Rating-sheet columns: clarity and usefulness (1-5) for each of A and B, an overall preference, and a free comment.
     cols = ["day", "A_clarity", "A_usefulness", "B_clarity", "B_usefulness", "preferred", "comment"]
     for r in ("reader1", "reader2"):
         with (OUT / f"ratings_{r}.csv").open("w", newline="") as fh:

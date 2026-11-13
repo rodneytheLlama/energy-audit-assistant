@@ -1,4 +1,5 @@
 {% extends "base.html" %}{% from "_m.html" import csrf with context %}{% block title %}Meters{% endblock %}{% block content %}
+{# PAGE: choose which meters add up to the building total. Sub-meters that are already inside a main meter must be excluded to avoid double counting. #}
 <h1>Meters</h1>
 <p class="lede">Choose which meters add up to the building total. A sub-meter that measures part of what the main meter already measures should be left out, otherwise energy is counted twice.</p>
 {% if can('meters.edit') %}{% for m in rows %}<form id="mf-{{ loop.index }}" method="post">{{ csrf() }}<input type="hidden" name="meter_id" value="{{ m.meter_id }}"></form>{% endfor %}{% endif %}

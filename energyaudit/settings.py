@@ -7,6 +7,12 @@ drives (1) validation of ``config/settings.toml``, (2) the Admin > Settings page
 Layering (later wins):  built-in default  <  config/settings.toml  <  admin overrides
 stored in the database (only for settings flagged ``ui=True``).
 """
+# WHERE THIS FITS: the CONTROL PANEL of the whole application. Instead of burying numbers like '1.25' or '15
+# minutes' inside the code, every tunable value is described ONCE, in the SPECS list below. Think of one recipe
+# card that is photocopied three times: it checks settings.toml, builds the Admin > Settings web page, and writes
+# docs/SETTINGS.md. Add a setting here and it shows up in all three places.
+# HOW A VALUE IS CHOSEN (later wins): built-in default < config/settings.toml < admin overrides saved in the
+# database (only for settings marked ui=True).
 from __future__ import annotations
 
 import difflib
@@ -21,10 +27,14 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
+# The one kind of error this module raises, so callers can show a friendly message instead of a crash.
 class SettingError(ValueError):
     """Raised when a setting value or the settings file is invalid."""
 
 
+# A Spec is the 'recipe card' for one dial: its key (section.name), type, default, allowed range or choices,
+# label and help text for humans, which group it belongs to on the admin page, and whether an administrator may
+# change it from the browser (ui=True) or only by editing the file.
 @dataclass(frozen=True)
 class Spec:
     key: str
@@ -43,11 +53,14 @@ class Spec:
 # --------------------------------------------------------------------------- #
 # The settings table
 # --------------------------------------------------------------------------- #
+# Group names, used to organise the Admin > Settings page and the generated reference.
 G_SITE, G_DATA, G_CSV, G_ANA, G_ANOM, G_SUM, G_WEB, G_PATH = (
     "Building & site", "Data handling", "CSV format", "Analysis",
     "Anomaly rules", "AI summary", "Web application", "Paths",
 )
 
+# The master list. Each Spec(...) below is one dial. Reading it top to bottom is a quick tour of everything
+# the system can be told.
 SPECS: list[Spec] = [
     # ---- site -------------------------------------------------------------
     Spec("building.organisation", "str", "Example University", "Organisation",
@@ -112,6 +125,9 @@ SPECS: list[Spec] = [
     Spec("analysis.night_start", "time", "00:00", "Overnight window starts", "Start (local time) of the window used to measure overnight baseload.", G_ANA, ui=True),
     Spec("analysis.night_end", "time", "05:00", "Overnight window ends", "End (local time) of the overnight window.", G_ANA, ui=True),
     # ---- anomaly rules ----------------------------------------------------
+    # Anomaly thresholds are MULTIPLES of 'typical'. Example: with typical = 2,200 kWh and a warn level of 1.25,
+    # a day is flagged at 2,750 kWh or more. 'Low' rules work the other way round (fractions of typical).
+    # A pair of warn/critical values must be in the right order; cross_check() below enforces that.
     Spec("anomaly.daily_high_warn", "float", 1.25, "Daily energy high: warning", "Warn when a day's energy is at least this multiple of the typical day.", G_ANOM, min=1.01, max=10, ui=True, unit="×"),
     Spec("anomaly.daily_high_critical", "float", 1.50, "Daily energy high: critical", "Critical at this multiple of typical.", G_ANOM, min=1.02, max=20, ui=True, unit="×"),
     Spec("anomaly.daily_low_warn", "float", 0.60, "Daily energy low: warning", "Warn when a day's energy is at most this fraction of typical (possible outage or meter fault).", G_ANOM, min=0.01, max=0.99, ui=True, unit="×"),
@@ -134,6 +150,7 @@ SPECS: list[Spec] = [
     Spec("anomaly.flatline_ignore_below_kw", "float", 0.5, "Stuck meter: ignore below",
          "Constant readings below this level are treated as a normal 'off' state, not a fault.", G_ANOM, min=0, max=10000, ui=True, unit="kW"),
     # ---- AI summary -------------------------------------------------------
+    # AI summary dials. 'auto' means: use Claude if an API key is present, otherwise the safe template writer.
     Spec("summary.provider", "choice", "auto", "Summary writer",
          "'auto' uses Claude when ANTHROPIC_API_KEY is set, otherwise the built-in template. "
          "'simulated' is for testing only.", G_SUM, choices=("auto", "claude", "template", "simulated"), ui=True),
@@ -151,6 +168,7 @@ SPECS: list[Spec] = [
     Spec("summary.timeout_seconds", "int", 60, "API timeout", "Give up on a model call after this long.", G_SUM, min=5, max=300, unit="s"),
     Spec("summary.api_base", "str", "https://api.anthropic.com", "API base URL", "Change only when using a proxy or gateway.", G_SUM),
     # ---- web --------------------------------------------------------------
+    # Web server and security dials (sessions, lock-out after repeated wrong passwords, password length).
     Spec("web.host", "str", "127.0.0.1", "Listen address", "Use 0.0.0.0 to accept connections from other machines (put HTTPS in front).", G_WEB),
     Spec("web.port", "int", 8080, "Port", "TCP port of the web application.", G_WEB, min=1, max=65535),
     Spec("web.session_hours", "int", 8, "Session length", "Users are signed out after this long.", G_WEB, min=1, max=168, unit="h"),
@@ -166,15 +184,19 @@ SPECS: list[Spec] = [
          "Applies to meters that appear in a CSV but are not listed under [meters.*]. Set false if unknown meters are usually sub-meters.", G_DATA, ui=True),
 ]
 
+# Quick lookup (key -> Spec) and the list of top-level sections found in settings.toml.
 SPEC_BY_KEY: dict[str, Spec] = {s.key: s for s in SPECS}
 SECTIONS = sorted({s.key.split(".")[0] for s in SPECS} | {"meters"})
 
+# Accepts clock times like 05:00 or 23:59 (24-hour, two digits each).
 _TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
 # --------------------------------------------------------------------------- #
 # Coercion / validation
 # --------------------------------------------------------------------------- #
+# Turn a time-zone name such as 'Europe/London' into a time-zone object. The time zone matters a lot: it
+# decides where each 'day' begins and ends. 'UTC' is handled specially so it works even where tz data is missing.
 def get_tz(name: str) -> tzinfo:
     if name.strip().upper() == "UTC":
         return timezone.utc
@@ -184,6 +206,9 @@ def get_tz(name: str) -> tzinfo:
         raise SettingError(f"building.timezone: unknown time zone '{name}'") from exc
 
 
+# Take a raw value (text from a form, a number from TOML) and turn it into the exact type the Spec wants,
+# checking range and allowed choices on the way. Anything unacceptable raises SettingError with a plain message
+# such as "expected a whole number, got 'abc'". This is the gatekeeper for every value in the system.
 def coerce(spec: Spec, raw: Any) -> Any:
     """Convert ``raw`` (from TOML, a form or JSON) to the spec's type or raise SettingError."""
     k = spec.key
@@ -253,6 +278,8 @@ def coerce(spec: Spec, raw: Any) -> Any:
     raise SettingError(f"{k}: unsupported type {t}")
 
 
+# Rules about how settings relate to EACH OTHER, which single-value checks cannot see: for example a 'warning'
+# level must be lower than its 'critical' level, and the overnight window must start before it ends.
 def cross_check(values: dict[str, Any]) -> list[str]:
     """Relationships between settings that single-value validation can't see."""
     errs: list[str] = []
@@ -281,6 +308,9 @@ def cross_check(values: dict[str, Any]) -> list[str]:
 # --------------------------------------------------------------------------- #
 # Settings object
 # --------------------------------------------------------------------------- #
+# ---- The settings object everyone else uses ----
+# A small read-only bag of values. Use settings['analysis.baseline_days'] to read one. It also offers handy
+# derived values (the time-zone object, interval length in seconds/hours, weekend days, holidays).
 class Settings:
     def __init__(self, values: dict[str, Any], meter_seeds: dict[str, dict] | None = None,
                  base_dir: Path | None = None, source: Path | None = None):
@@ -298,15 +328,18 @@ class Settings:
     def as_dict(self) -> dict[str, Any]:
         return dict(self._v)
 
+    # Make a COPY with some values changed (used when applying admin overrides) without altering the original.
     def replace(self, overrides: dict[str, Any]) -> "Settings":
         merged = dict(self._v)
         merged.update(overrides)
         return Settings(merged, self.meter_seeds, self.base_dir, self.source)
 
+    # Turn a path setting into a real file path; relative paths are measured from the project folder.
     def path(self, key: str) -> Path:
         p = Path(self._v[key])
         return p if p.is_absolute() else (self.base_dir / p)
 
+    # The next few properties are calculated once on first use and then remembered (cached).
     @cached_property
     def tz(self) -> tzinfo:
         return get_tz(self._v["building.timezone"])
@@ -329,14 +362,20 @@ class Settings:
         raw = self._v["analysis.holidays"]
         return {date.fromisoformat(x) for x in raw.split(",") if x}
 
+    # Is this date a 'weekday' or a 'weekend'? Holidays and closure days count as weekends, because a closed
+    # building behaves like a weekend. This is how days get compared with days of their own kind.
     def day_type(self, d: date) -> str:
         return "weekend" if (d.weekday() in self.weekend_days or d in self.holidays) else "weekday"
 
 
+# ---- Loading ----
+# The built-in default for every setting, taken straight from the SPECS list.
 def defaults() -> dict[str, Any]:
     return {s.key: s.default for s in SPECS}
 
 
+# settings.toml is written in sections ([anomaly] daily_high_warn = 1.25). This flattens it into the same
+# 'section.name' keys that SPECS uses, and separately collects the per-meter tables ([meters.MAIN-01]).
 def _flatten(doc: dict, source: str) -> tuple[dict[str, Any], dict[str, dict]]:
     flat: dict[str, Any] = {}
     meters: dict[str, dict] = {}
@@ -362,6 +401,9 @@ def _flatten(doc: dict, source: str) -> tuple[dict[str, Any], dict[str, dict]]:
     return flat, meters
 
 
+# Read and check everything: defaults first, then the file on top, rejecting unknown keys (with a 'did you
+# mean...?' suggestion for typos), converting every value, then running cross_check(). Failing loudly at
+# start-up is deliberate: a wrong dial should stop the app, not silently change results.
 def load_settings(path: str | Path | None = None) -> Settings:
     """Load settings.  Search order: explicit path, $ENERGYAUDIT_CONFIG, ./config/settings.toml."""
     explicit = path or os.environ.get("ENERGYAUDIT_CONFIG")
@@ -399,6 +441,8 @@ def load_settings(path: str | Path | None = None) -> Settings:
     return Settings(values, meters, base_dir, cfg)
 
 
+# Validate a batch of changes made on the Admin > Settings page. Only settings marked ui=True may be changed
+# there; the rest are file-only. Returns the cleaned values or raises SettingError.
 def parse_overrides(raw: dict[str, Any], base: Settings) -> dict[str, Any]:
     """Validate a dict of UI-editable overrides; returns coerced values or raises SettingError."""
     out: dict[str, Any] = {}

@@ -1,4 +1,5 @@
 {% extends "base.html" %}{% block title %}Data quality{% endblock %}{% block content %}
+{# PAGE: Data > Quality: days with too few readings and the gaps found, so nobody trusts a number built on missing data. #}
 <h1>Data quality</h1>
 <nav class="tabs" aria-label="Data pages"><a href="{{ url_for('data') }}">Uploads</a><a href="{{ url_for('quality') }}" aria-current="true">Data quality</a></nav>
 <h2>Days with incomplete data</h2><p class="muted small">Days below {{ thr|num(0) }}% of expected readings are not used as a “typical day” for comparisons.</p>

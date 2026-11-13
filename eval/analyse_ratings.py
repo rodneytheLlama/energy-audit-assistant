@@ -9,6 +9,9 @@ difference with a bootstrap 95% interval; preference counts with an exact sign t
 readers (percent agreement and Cohen's kappa on the preference, Spearman correlation on the scores).
 With two readers and about 30 items the study can show a clear difference or fail to; it cannot show that two writers are 'equal'.
 """
+# HOW TO READ THIS FILE: step 2 of the reader study. It reads the two readers' filled-in sheets, un-blinds them using the key, and
+# reports plain statistics: averages per writer, the AI-minus-template difference with a 95% bootstrap range, how often each was
+# preferred (sign test), and how well the two readers agree. Standard-library only, so there is nothing to install.
 from __future__ import annotations
 
 import argparse
@@ -22,14 +25,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DIR = ROOT / "eval" / "results" / "reader_study"
+# The two things readers score: how clear the text is, and how useful it is.
 DIMS = ("clarity", "usefulness")
 
 
+# Load one reader's CSV into a dictionary keyed by day.
 def read_sheet(path: Path) -> dict[str, dict]:
     with path.open(newline="") as fh:
         return {r["day"]: r for r in csv.DictReader(fh)}
 
 
+# Check one row: each score must be a whole number 1-5 and 'preferred' must be A, B or tie. Problems are collected, not hidden.
 def parse(r: dict, errs: list[str], who: str) -> dict:
     out: dict = {}
     for k in ("A_clarity", "A_usefulness", "B_clarity", "B_usefulness"):
@@ -47,6 +53,7 @@ def parse(r: dict, errs: list[str], who: str) -> dict:
     return out
 
 
+# Rank correlation: do two readers put the summaries in a similar order of quality? (+1 = same order, -1 = opposite.) Ties share average ranks.
 def spearman(x: list[float], y: list[float]) -> float | None:
     def ranks(v: list[float]) -> list[float]:
         order = sorted(range(len(v)), key=lambda i: v[i])
@@ -69,6 +76,7 @@ def spearman(x: list[float], y: list[float]) -> float | None:
     return None if den == 0 else num / den
 
 
+# Cohen's kappa: agreement between readers after removing the agreement expected by pure chance (1 = perfect, 0 = chance).
 def kappa(a: list[str], b: list[str]) -> float | None:
     n = len(a)
     if n == 0:
@@ -79,6 +87,7 @@ def kappa(a: list[str], b: list[str]) -> float | None:
     return None if pe == 1 else (po - pe) / (1 - pe)
 
 
+# Exact sign test: if readers had no real preference, how likely is a split this lopsided? Small p = unlikely by luck. Ties are ignored.
 def sign_test_p(wins: int, losses: int) -> float | None:
     n = wins + losses
     if n == 0:
@@ -87,6 +96,7 @@ def sign_test_p(wins: int, losses: int) -> float | None:
     return min(1.0, 2 * sum(math.comb(n, i) for i in range(k + 1)) / 2 ** n)
 
 
+# Re-sample the paired differences thousands of times to get a 95% range for the average difference, without assuming a bell curve.
 def bootstrap_ci(diffs: list[float], seed: int = 1, n: int = 5000) -> tuple[float, float] | None:
     if len(diffs) < 3:
         return None
@@ -95,6 +105,7 @@ def bootstrap_ci(diffs: list[float], seed: int = 1, n: int = 5000) -> tuple[floa
     return means[int(0.025 * n)], means[int(0.975 * n) - 1]
 
 
+# The main calculation. Only days where the AI draft was verified are used. Returns the results, or a list of problems if a sheet is incomplete.
 def analyse(key: dict, sheets: dict[str, dict[str, dict]]) -> tuple[dict, list[str]]:
     errs: list[str] = []
     days = [d for d, k in key["days"].items() if k["usable_pair"]]
@@ -148,6 +159,7 @@ def analyse(key: dict, sheets: dict[str, dict[str, dict]]) -> tuple[dict, list[s
     return res, []
 
 
+# Check the maths on made-up ratings whose true answer we chose (AI clearer by about 1 point, equal usefulness, preferred about 70% of the time) and on bad input.
 def selftest() -> int:
     """Made-up ratings with a known answer: AI about +1 on clarity, equal on usefulness, preferred about 70% of the time."""
     rng = random.Random(5)
@@ -183,6 +195,7 @@ def selftest() -> int:
     return 0
 
 
+# Command-line entry: read the study folder, analyse, print JSON; warns loudly if the AI text was simulated.
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", default=str(DIR))

@@ -1,3 +1,4 @@
+{# SHARED HELPERS ('macros', like reusable stamps): pill() draws the coloured status badge (always with an icon and a word, never colour alone); csrf() draws the hidden secret-token field every form must contain; rule_title() turns an anomaly rule code into plain words. #}
 {% macro pill(level) -%}
 {%- if level == 'critical' or level == 'alert' -%}
 <span class="pill critical"><svg width="12" height="12" viewBox="-6 -6 12 12" aria-hidden="true"><path d="M0,-5.5 l5.5,5.5 l-5.5,5.5 l-5.5,-5.5 z"/></svg>{{ 'Critical' if level == 'critical' else 'Alert' }}</span>

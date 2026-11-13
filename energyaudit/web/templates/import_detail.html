@@ -1,4 +1,5 @@
 {% extends "base.html" %}{% block title %}Upload {{ imp.id }}{% endblock %}{% block content %}
+{# PAGE: details of one past upload: how many rows were read, stored, rejected and why. #}
 <h1>Upload #{{ imp.id }}</h1><p class="lede">{{ imp.filename }} · {{ imp.uploaded_at|stamp }} · by {{ imp.uploaded_by }}</p>
 <dl class="facts">
 <div><dt>Rows read</dt><dd class="num">{{ imp.rows_total|num(0) }}</dd></div><div><dt>Stored</dt><dd class="num">{{ imp.rows_loaded|num(0) }}</dd></div>

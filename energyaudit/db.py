@@ -1,4 +1,8 @@
 """SQLite schema and connection helpers."""
+# WHERE THIS FITS: the pantry. Every other module reads and writes data through the SQLite file that
+# this module creates and opens. It defines the shelves (tables) and the helpers to open the pantry.
+# WHAT GOES IN, WHAT COMES OUT: a file path goes in; an open connection with all tables ready comes out.
+# The same file also holds users, roles, settings overrides and an audit log, not just readings.
 from __future__ import annotations
 
 import json
@@ -9,8 +13,25 @@ from typing import Any
 
 from .settings import SPEC_BY_KEY, SettingError, Settings, coerce, load_settings
 
+# Stored in the meta table so a future version of the program can tell how old a database file is.
 SCHEMA_VERSION = 1
 
+# ---- Step 1: the schema (the list of shelves in the pantry) ----
+# Tables, in the order they appear below:
+#   meta, meters         - small facts, and one row per electricity meter
+#   imports              - one row per uploaded CSV file (what was loaded, by whom, how many rows bad)
+#   import_issues        - the inspector's complaints for each import (ON DELETE CASCADE: delete an
+#                          import and its issues go too)
+#   readings             - the main data: one row per meter per interval; kwh and kw both stored
+#                          (PRIMARY KEY on meter+time means the same reading can never appear twice;
+#                          WITHOUT ROWID stores the table directly in that key order, which is compact)
+#   daily_metrics        - the scales' results: totals, peak demand, baselines per day and per meter
+#   data_gaps, anomalies - missing-data stretches, and smoke-alarm alerts (UNIQUE stops duplicates)
+#   summaries            - the AI-written summaries, with the verifier's verdict stored as JSON
+#   roles, role_permissions, users, settings_overrides, audit_log - who may do what, and a record of it
+# CREATE ... IF NOT EXISTS makes this safe to run every start-up. The CREATE INDEX lines are like
+# index tabs on a recipe binder: they make look-ups by day or import quick.
+# Do not add comments inside the string below; it is sent to SQLite as-is (the -- notes in it are SQL's own).
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 
@@ -159,6 +180,8 @@ CREATE INDEX IF NOT EXISTS ix_audit_ts ON audit_log(ts);
 """
 
 
+# ---- Step 2: clock helpers ----
+# Current UTC time in the same text shape as every other stored timestamp.
 def now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -168,6 +191,13 @@ def now_precise() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
+# ---- Step 3: opening the pantry ----
+# Creates the folder if needed and opens the file. The settings below are:
+#   row_factory       - lets code read columns by name (row["kw"]) instead of by position
+#   foreign_keys=ON   - SQLite ignores REFERENCES rules unless you switch this on, per connection
+#   journal_mode=WAL  - readers (the website) are not blocked while a writer (an import) works
+#   synchronous=NORMAL- a bit faster; still safe against a program crash in WAL mode
+# timeout=30 means wait up to 30 seconds if another part of the program has the file locked.
 def connect(path: str | Path) -> sqlite3.Connection:
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -179,15 +209,20 @@ def connect(path: str | Path) -> sqlite3.Connection:
     return conn
 
 
+# Builds any missing tables, records the schema version (INSERT OR IGNORE: never overwrite it), and
+# seeds the default roles the first time only. Safe to call on every start.
 def init_db(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
     conn.execute("INSERT OR IGNORE INTO meta(key,value) VALUES('schema_version',?)", (str(SCHEMA_VERSION),))
     conn.commit()
+    # Imported here, not at the top, to avoid a circular import (auth also uses this module).
     from .auth import seed_roles
     if conn.execute("SELECT COUNT(*) c FROM roles").fetchone()["c"] == 0:
         seed_roles(conn)
 
 
+# ---- Step 4: audit trail and shared context ----
+# Note it does not commit; the caller decides when the surrounding transaction is saved.
 def audit(conn: sqlite3.Connection, username: str, action: str, target: str | None = None,
           detail: Any = None, ip: str | None = None) -> None:
     """Append to the audit log (accountability: who did what, when)."""
@@ -197,6 +232,8 @@ def audit(conn: sqlite3.Connection, username: str, action: str, target: str | No
                  (now_iso(), username, action, target, detail, ip))
 
 
+# The "where is everything" bundle: file-based settings plus the database path. Handy to pass around
+# instead of many separate arguments.
 class Ctx:
     """Bundles the file-based settings and the database location."""
 
@@ -215,6 +252,9 @@ class Ctx:
 
     def settings(self, conn: sqlite3.Connection) -> Settings:
         """Effective settings = file settings + admin overrides stored in the database."""
+        # Admin overrides live in the database and win over the settings file. Unknown keys, keys not allowed
+        # to be edited from the UI, and values that no longer validate are quietly skipped so one bad row
+        # cannot stop the program starting.
         over: dict[str, Any] = {}
         for row in conn.execute("SELECT key, value_json FROM settings_overrides"):
             spec = SPEC_BY_KEY.get(row["key"])

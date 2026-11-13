@@ -1,4 +1,8 @@
 """Web application: sign-in, CSRF, who can see and do what, and the admin console."""
+# HOW TO READ THIS FILE: it tests the 'dining room' (the website) the way a real visitor would meet it, using Flask's built-in
+# test browser (no real server needed). Themes: you must sign in; forms must carry a secret CSRF token; each role (admin,
+# analyst, viewer) sees only what its keyring allows; admin actions work and are written to the audit log; uploads are
+# checked; and the page headers keep out injected scripts.
 from __future__ import annotations
 
 import re
@@ -11,6 +15,7 @@ from energyaudit import auth
 from energyaudit.db import Ctx
 from energyaudit.web import create_app
 
+# One shared test password for the three built-in users (it only exists inside the temporary test database).
 PW = "correct-horse-battery-9"
 
 
@@ -35,15 +40,19 @@ def env(loaded, tmp_path):
     return app, ctx, sample, info
 
 
+# A tiny 'pretend visitor' wrapping Flask's test browser. It knows how to fetch the hidden CSRF token from a page and attach
+# it to every form post, exactly as a real browser form would.
 class Client:
     def __init__(self, app):
         self.c = app.test_client()
 
+    # Load a page and read the hidden CSRF token out of its form.
     def token(self, path="/login"):
         html = self.c.get(path).get_data(as_text=True)
         m = re.search(r'name="_csrf" value="([0-9a-f]+)"', html)
         return m.group(1) if m else None
 
+    # Sign in through the real login form.
     def login(self, user, pw=PW):
         return self.c.post("/login", data={"username": user, "password": pw, "_csrf": self.token()})
 
@@ -56,6 +65,7 @@ class Client:
         return self.c.post(path, data=data, **kw)
 
 
+# Shortcut: a visitor already signed in as the named user (asserts the login really worked).
 def as_user(env, name):
     cl = Client(env[0])
     r = cl.login(name)
@@ -63,11 +73,13 @@ def as_user(env, name):
     return cl
 
 
+# A stranger opening the home page is sent to the login page.
 def test_requires_login(env):
     r = Client(env[0]).get("/")
     assert r.status_code == 302 and "/login" in r.headers["Location"]
 
 
+# Five wrong passwords lock the account: even the CORRECT password is then refused with a 'locked' message.
 def test_wrong_password_and_lockout(env):
     app, ctx, *_ = env
     cl = Client(app)
@@ -78,12 +90,14 @@ def test_wrong_password_and_lockout(env):
     assert r.status_code == 200 and "locked" in r.get_data(as_text=True)
 
 
+# A form submitted without its secret token is refused (HTTP 400). This blocks other websites from forging actions on a user's behalf.
 def test_post_without_csrf_is_rejected(env):
     cl = as_user(env, "analyst")
     r = cl.c.post("/anomalies/1/ack", data={})
     assert r.status_code == 400
 
 
+# Smoke test: the admin can open every page and export without an error.
 def test_every_page_renders_for_admin(env):
     cl = as_user(env, "admin")
     pages = ["/", "/history", "/anomalies", "/anomalies?status=all&severity=critical", "/data", "/data/quality", "/data/import/1", "/meters",
@@ -97,6 +111,7 @@ def test_every_page_renders_for_admin(env):
         assert cl.get(p).status_code == 200, p
 
 
+# Garbage in the address bar (bad dates, absurd years, a SQL-injection-looking meter name) gives a clean 404 or a safe default - never a crash.
 def test_bad_day_and_meter_params_are_handled(env):
     cl = as_user(env, "admin")
     assert cl.get("/day/not-a-date").status_code == 404
@@ -105,6 +120,7 @@ def test_bad_day_and_meter_params_are_handled(env):
     assert cl.get(f"/day/{env[3]['end']}?meter=evil'--").status_code == 200   # unknown meter falls back to the building
 
 
+# A viewer can read dashboards but gets 403 'forbidden' on data, admin and every action; buttons for actions are not even drawn.
 def test_viewer_is_read_only(env):
     cl = as_user(env, "viewer")
     assert cl.get("/").status_code == 200
@@ -120,6 +136,7 @@ def test_viewer_is_read_only(env):
     assert "How this was checked" not in html          # verification details are an analyst permission
 
 
+# An analyst can use the Data and Meters pages and see the verification details, but not the admin pages.
 def test_analyst_can_work_but_not_administer(env):
     cl = as_user(env, "analyst")
     assert cl.get("/data").status_code == 200 and cl.get("/meters").status_code == 200
@@ -129,6 +146,8 @@ def test_analyst_can_work_but_not_administer(env):
     assert "How this was checked" in html
 
 
+# An analyst marks a flag as reviewed with a note: it is saved with who did it, recorded in the audit log, and the note is
+# shown HTML-escaped so typed markup cannot run as code.
 def test_acknowledge_flow_and_audit(env):
     app, ctx, *_ = env
     cl = as_user(env, "analyst")
@@ -144,6 +163,7 @@ def test_acknowledge_flow_and_audit(env):
     conn.close()
 
 
+# Changing the keyring in the admin page takes effect immediately for a signed-in viewer, and is audited.
 def test_admin_changes_role_permissions_and_it_takes_effect(env):
     app, ctx, *_ = env
     admin, viewer = as_user(env, "admin"), as_user(env, "viewer")
@@ -163,6 +183,7 @@ def test_admin_changes_role_permissions_and_it_takes_effect(env):
     conn.close()
 
 
+# Safety net: the admin role can never lose its permissions, even if an empty matrix is submitted.
 def test_admin_role_is_locked(env):
     app, ctx, *_ = env
     admin = as_user(env, "admin")
@@ -173,6 +194,7 @@ def test_admin_role_is_locked(env):
     conn.close()
 
 
+# The last active admin cannot be disabled or demoted, so nobody can lock everyone out.
 def test_cannot_remove_last_admin(env):
     app, ctx, *_ = env
     admin = as_user(env, "admin")
@@ -185,6 +207,7 @@ def test_cannot_remove_last_admin(env):
     conn.close()
 
 
+# A new user gets a one-time temporary password shown once; first sign-in forces choosing a new password.
 def test_create_user_shows_password_once_and_forces_change(env):
     app, ctx, *_ = env
     admin = as_user(env, "admin")
@@ -203,6 +226,7 @@ def test_create_user_shows_password_once_and_forces_change(env):
     assert "secretbox" not in admin.get("/admin/users").get_data(as_text=True)   # not shown again
 
 
+# Disabling a user cuts off their already-open session immediately.
 def test_disabled_user_loses_access_immediately(env):
     app, ctx, *_ = env
     admin, viewer = as_user(env, "admin"), as_user(env, "viewer")
@@ -214,6 +238,8 @@ def test_disabled_user_loses_access_immediately(env):
     conn.close()
 
 
+# Settings edited in the admin page are validated (inconsistent or non-numeric values are rejected with a clear message),
+# take effect, are audited, and can be reset to the file default.
 def test_settings_override_validation_and_effect(env):
     app, ctx, *_ = env
     admin = as_user(env, "admin")
@@ -234,6 +260,8 @@ def test_settings_override_validation_and_effect(env):
     conn.close()
 
 
+# Uploading the messy sample: 'Check only' reports problems without saving; a real upload saves; uploading the same
+# file again says 'already imported' and adds nothing (no double counting).
 def test_upload_validates_and_is_idempotent(env):
     app, ctx, sample, info = env
     cl = as_user(env, "analyst")
@@ -255,6 +283,7 @@ def test_upload_validates_and_is_idempotent(env):
     conn.close()
 
 
+# A meter label starting with '=' could run as a formula when opened in Excel. The export prefixes it with an apostrophe so it stays text.
 def test_exports_neutralise_spreadsheet_formulas(env):
     app, ctx, *_ = env
     cl = as_user(env, "analyst")
@@ -266,6 +295,7 @@ def test_exports_neutralise_spreadsheet_formulas(env):
     conn.close()
 
 
+# Every page carries the strict Content-Security-Policy and related headers, and the HTML has no inline script or style.
 def test_security_headers_and_no_inline_script(env):
     cl = as_user(env, "viewer")
     r = cl.get("/")

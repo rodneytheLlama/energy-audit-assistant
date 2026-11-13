@@ -6,11 +6,15 @@
 #  stored in the database and win over this file).
 # =============================================================================
 
+# BUILDING: names shown in the app's header and reports, and the time zone used for 'local' days, times and clock-change days.
 [building]
 organisation = "Example University"          # [fill in] your institution
 name         = "Science & Engineering Building"   # [fill in] the building
 timezone     = "UTC"                         # e.g. "Europe/London"; then run: python -m energyaudit rebuild
 
+# DATA RULES (the inspector's checklist): the meters' reading interval, whether timestamps mark the start or end of an interval,
+# the unit assumed when the CSV has none, the largest believable power, how to treat negatives and duplicates, how to handle
+# a reading that conflicts with stored data, and the minimum share of expected readings a day needs to be trusted (min_coverage_pct).
 [data]
 interval_minutes = 15                        # reading interval of the meters
 timestamp_marks  = "start"                   # does the CSV timestamp mark the interval "start" or "end"?
@@ -22,6 +26,7 @@ on_db_conflict   = "replace"
 snap_tolerance_seconds = 60
 min_coverage_pct = 90
 
+# CSV LAYOUT: if the supplier's file uses different column names, date format, separator or decimal mark, say so here. max_upload_mb caps file size.
 [csv]
 # Map the supplier's column names here if they differ.
 col_timestamp = "timestamp"
@@ -33,6 +38,8 @@ delimiter     = "auto"
 decimal       = "."
 max_upload_mb = 20
 
+# ENERGY MATHS: how many past same-type days make the 'typical' baseline (and the minimum needed), which weekdays are weekend, a list of
+# holidays treated like weekends, and the hours counted as 'night' for the baseload figure.
 [analysis]
 baseline_days     = 28
 min_baseline_days = 5
@@ -41,6 +48,10 @@ holidays          = ""                       # e.g. "2026-12-25, 2026-12-28"
 night_start       = "00:00"
 night_end         = "05:00"
 
+# SMOKE-ALARM RULES. Most numbers are MULTIPLES of the typical value: daily_high_warn = 1.25 means 'warn when a day uses 25% more than
+# typical'; the _critical value is the louder alarm. 'daily_low' = unusually low use. 'peak_' = highest demand. 'spike_' = short jumps
+# (needs at least spike_min_excess_kw extra for spike_min_intervals readings in a row). 'baseload_' = night-time floor. 'flatline_' =
+# a meter stuck on one value. Most of these can also be changed in Admin > Settings.
 [anomaly]
 daily_high_warn      = 1.25
 daily_high_critical  = 1.50
@@ -58,6 +69,8 @@ baseload_critical    = 1.60
 flatline_intervals   = 8
 flatline_ignore_below_kw = 0.5
 
+# AI SUMMARY: which writer to use (auto = Claude if a key exists, else the template), the model name, how many tries the verifier allows,
+# whether to fall back to the template, automatic writing for new days, and optional style notes.
 [summary]
 provider = "auto"                            # auto | claude | template | simulated
 model    = "claude-sonnet-5-5"
@@ -68,6 +81,7 @@ auto_generate_max_days = 3
 style_notes = ""
 # The API key is NEVER stored here. Set the environment variable ANTHROPIC_API_KEY.
 
+# WEBSITE: address and port, sign-in session length, whether cookies need HTTPS, lock-out rule (attempts / minutes) and minimum password length.
 [web]
 host = "127.0.0.1"
 port = 8080
@@ -77,6 +91,7 @@ lockout_attempts = 5
 lockout_minutes = 10
 min_password_length = 10
 
+# WHERE FILES LIVE: the SQLite database ('pantry') and the folder that keeps uploaded CSVs.
 [paths]
 database = "instance/audit.db"
 uploads  = "instance/uploads"
@@ -85,9 +100,11 @@ uploads  = "instance/uploads"
 # Optional: friendly names, and whether a meter counts towards the BUILDING TOTAL.
 # Sub-meters (which measure part of what the main meter already measures) must be
 # set to include_in_total = false, otherwise energy is double-counted.
+# METERS: friendly names and whether each counts towards the building total (see the warning above). default_include applies to any meter not listed below.
 [meters]
 default_include = true
 
+# The sample data's meters. Replace these with your own meter ids.
 [meters.MAIN-01]
 label = "Main incomer"
 include_in_total = true

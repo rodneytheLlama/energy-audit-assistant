@@ -1,4 +1,5 @@
 {% extends "base.html" %}{% block title %}Audit log{% endblock %}{% block content %}
+{# PAGE: the audit log (the building's visitor book): who did what and when, with filters by person and action. #}
 <h1>Administration</h1>{% include "_admin_nav.html" %}
 <form method="get" class="filters"><label>Person<input name="user" value="{{ who }}"></label>
 <label>Action<select name="action"><option value="">All</option>{% for a in actions %}<option{% if a == act %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label><button class="btn">Filter</button></form>

@@ -1,4 +1,5 @@
 {% extends "base.html" %}{% block title %}Your account{% endblock %}{% block content %}
+{# PAGE: change your own password. When 'forced' is true (temporary password) the page explains you must pick a new one before going anywhere else. #}
 <section class="narrow">
   <h1>{{ 'Choose a new password' if forced else 'Your account' }}</h1>
   {% if forced %}<p class="lede">You are using a temporary password. Choose your own to continue.</p>

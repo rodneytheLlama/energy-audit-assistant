@@ -1,4 +1,9 @@
 """Command-line interface:  python -m energyaudit <command>.   Run with --help for the list."""
+# WHERE THIS FITS: the KEYBOARD entrance. Everything the website can do (and a few admin chores) can also be done
+# by typing 'python -m energyaudit <command>'. Each command below is a small function named cmd_<name>.
+# HOW IT IS ORGANISED: main() at the bottom lists the commands and their options; the matching cmd_ function
+# does the work by calling the same modules the website uses (db, ingest, analysis, summary, auth).
+# RETURN VALUES: every command returns 0 for success and non-zero for a problem, which scripts can test.
 from __future__ import annotations
 
 import argparse
@@ -14,13 +19,17 @@ from .settings import SPECS, SettingError, load_settings
 from .summary.engine import generate_summary
 from .summary.providers import make_provider
 
+# The project folder (two levels above this file), used to locate docs/SETTINGS.md.
 ROOT = Path(__file__).resolve().parent.parent
 
 
+# Open the project 'context': where the settings file is and where the database lives.
 def _ctx(a) -> Ctx:
     return Ctx.load(getattr(a, "config", None))
 
 
+# init: build an empty database and, if --admin is given, create the first administrator with a temporary
+# password (the person must choose a new one at first sign-in). Safe to run twice.
 def cmd_init(a) -> int:
     ctx = _ctx(a)
     conn = ctx.connect()
@@ -37,6 +46,8 @@ def cmd_init(a) -> int:
     return 0
 
 
+# import: check and file one or more meter CSV files, then re-measure only the days that changed.
+# --dry-run checks without saving. A copy of each accepted file is kept in the uploads folder for audit.
 def cmd_import(a) -> int:
     ctx = _ctx(a)
     conn = ctx.connect()
@@ -73,6 +84,7 @@ def cmd_import(a) -> int:
     return rc
 
 
+# analyse: throw away and re-do every day's measurements and flags (e.g. after changing a threshold).
 def cmd_analyse(a) -> int:
     ctx = _ctx(a)
     conn = ctx.connect()
@@ -82,6 +94,8 @@ def cmd_analyse(a) -> int:
     return 0
 
 
+# summarise: write verified daily summaries - for one day, for every day that lacks one (--missing), or for the
+# latest day. Prints whether each was published and how many figures were checked.
 def cmd_summarise(a) -> int:
     ctx = _ctx(a)
     conn = ctx.connect()
@@ -111,6 +125,7 @@ def cmd_summarise(a) -> int:
     return 0
 
 
+# report: print one day's headline figures and flags in the terminal; handy for a quick look without a browser.
 def cmd_report(a) -> int:
     ctx = _ctx(a)
     conn = ctx.connect()
@@ -131,6 +146,8 @@ def cmd_report(a) -> int:
     return 0
 
 
+# serve: start the website. Uses the 'waitress' production server if installed, otherwise Flask's built-in
+# server (fine for trying things out, not for a busy deployment).
 def cmd_serve(a) -> int:
     from .web import create_app
     ctx = _ctx(a)
@@ -146,6 +163,7 @@ def cmd_serve(a) -> int:
     return 0
 
 
+# users: list, add, reset or unlock accounts. 'reset' sets a new random temporary password and clears any lock-out.
 def cmd_users(a) -> int:
     ctx = _ctx(a)
     conn = ctx.connect()
@@ -173,6 +191,7 @@ def cmd_users(a) -> int:
     return 0
 
 
+# roles: list each role's permissions, or 'reset' to restore the three built-in roles to their defaults.
 def cmd_roles(a) -> int:
     ctx = _ctx(a)
     conn = ctx.connect()
@@ -185,6 +204,8 @@ def cmd_roles(a) -> int:
     return 0
 
 
+# rebuild: run this after changing the building time zone. Every reading is re-labelled with its correct
+# local day, then everything is re-measured.
 def cmd_rebuild(a) -> int:
     ctx = _ctx(a)
     conn = ctx.connect()
@@ -195,6 +216,7 @@ def cmd_rebuild(a) -> int:
     return 0
 
 
+# check: read settings.toml and report any mistake (typo, out-of-range value) without starting anything.
 def cmd_check(a) -> int:
     try:
         s = load_settings(a.config)
@@ -206,6 +228,9 @@ def cmd_check(a) -> int:
     return 0
 
 
+# demo: the quickest way to try the system. Manufactures pretend meter files, imports them, analyses them, writes
+# summaries for the latest days and (with --users) creates admin/analyst/viewer accounts with random passwords
+# that are printed once.
 def cmd_demo(a) -> int:
     ctx = _ctx(a)
     out = Path(a.out)
@@ -235,6 +260,8 @@ def cmd_demo(a) -> int:
     return 0
 
 
+# docs: regenerate docs/SETTINGS.md from the master settings list so the written reference can never drift
+# from the code.
 def cmd_docs(a) -> int:
     """Regenerate docs/SETTINGS.md from the settings table so the reference never drifts from the code."""
     lines = ["# Settings reference", "",
@@ -263,6 +290,8 @@ def cmd_docs(a) -> int:
     return 0
 
 
+# ---- The command menu ----
+# Each add_parser() below declares one command, its --options, and which cmd_ function runs it.
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="energyaudit", description="Energy audit assistant: smart-meter reports with verified summaries.")
     p.add_argument("--config", help="path to settings.toml (default: ./config/settings.toml or $ENERGYAUDIT_CONFIG)")
@@ -290,6 +319,7 @@ def main(argv: list[str] | None = None) -> int:
     s.set_defaults(fn=cmd_demo)
     s = sub.add_parser("docs", help="regenerate docs/SETTINGS.md from the code"); s.add_argument("--out", default=str(ROOT / "docs" / "SETTINGS.md")); s.set_defaults(fn=cmd_docs)
 
+    # Run the chosen command. Settings errors become a friendly message (exit code 2); Ctrl+C exits quietly.
     a = p.parse_args(argv)
     if a.cmd == "users" and a.action in ("add", "reset", "unlock") and not a.username:
         p.error("username required")
