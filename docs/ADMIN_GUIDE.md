@@ -33,7 +33,7 @@ To try the system with synthetic data first:
 python -m energyaudit demo --users
 ```
 
-This writes 120 days of three-meter sample data to `sample_data/`, imports it and creates `admin`, `analyst` and `viewer` accounts with random passwords printed once. **Delete the demo users and the demo database before real use.**
+This writes the University of Nairobi Towers sample (100 meters, 8 monthly KPLC bill files, 60 days of half-hourly readings, planted faults listed in `ground_truth_uon.json`) to `sample_data/uon_towers/`. For the small three-meter set used by tests, run `python -m energyaudit demo --scenario science`. It writes the data, imports it and creates `admin`, `analyst` and `viewer` accounts with random passwords printed once. **Delete the demo users and the demo database before real use.**
 
 ## 3. Run
 
@@ -95,6 +95,8 @@ List known meters in `settings.toml` under `[meters.ID]` with a label and `inclu
 Sub-meters (HVAC, lighting) that are already inside the main meter's reading must have **Include in building total** switched off, or energy is double counted. Meters not listed anywhere follow `meters.default_include`.
 
 Changing the inclusion of a meter re-evaluates the building totals.
+
+Meters are added and removed on the **Meters** page (permissions `meters.add`, `meters.remove`) or with `python -m energyaudit meters`. Removing a meter deletes its readings, bills and flags and re-measures the affected days; it is written to the audit log. The database upgrades itself from schema 1 to 2 on first start.
 
 ## 6. Users, roles and permissions
 
@@ -158,6 +160,10 @@ python -m energyaudit import export.csv -v
 Import is transactional: a file either loads completely or not at all. Re-loading the same file is detected by its checksum. Re-loading a corrected file replaces earlier values (`data.on_db_conflict = "replace"`); set `keep_existing` if the first load should always win.
 
 To match your vendor's format, change the `[csv]` section: column names, `timestamp_format` (for example `%d/%m/%Y %H:%M`), `delimiter`, `decimal` (use `,` for 12,5), and `[data]`: `default_unit`, `interval_minutes`, `timestamp_marks` (whether the stamp is the start or the end of the interval). Test with `--dry-run` until the report shows no rejects.
+
+### KPLC bills
+
+Upload on the **Bills** page (`bills.view`, `bills.upload`) or from the command line: `python -m energyaudit bills import --dry-run FILE.csv`, then without `--dry-run`. The consolidated CSV is rewritten to the folder set by `paths.exports`. Tolerances and the smart-meter reconciliation (`bills.reconcile_min_coverage_pct`, default 98) are in `docs/SETTINGS.md` under `[bills]`.
 
 ### Time zone
 

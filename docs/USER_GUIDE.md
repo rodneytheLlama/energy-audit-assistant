@@ -79,6 +79,20 @@ Rejected rows are never stored, and nothing is silently fixed. A file that is up
 
 **Data quality** shows the same problems across all uploads.
 
+## KPLC bills
+
+**Bills** shows one bill per meter per month, taken from the Kenya Power and Lighting Company account of each meter. If your role allows (`bills.upload`), choose one or more CSV files and press **Upload**.
+
+- Column headings are matched by meaning ("Account No", "A/C NO", "Units (kWh)", "Prev. Reading"...). Dates are read day first. Amounts such as "KES 12,345.60" and bracketed credits are accepted.
+- Each bill is joined to its meter by account number (or meter number). **Check only** shows the result without saving. **Register unknown accounts as new meters** creates a meter for an account not seen before.
+- Rejected rows are listed with their line number; nothing is changed silently.
+- Flags on a bill: units per day far above or below that meter's own history, an estimated (not actual) reading, readings that do not add up to the units billed, and a bill that disagrees with the smart meter's total for the same period.
+- **Download consolidated CSV** gives every bill in one file.
+
+## Meters
+
+Open **Meters** to add a meter (ID, name, KPLC account number, meter number, location), edit one, or add many from a CSV list with columns `meter_id` and `label` (optional: `kplc_account`, `meter_no`, `location`, `include_in_total`). Each KPLC account belongs to exactly one meter. **Remove** shows how many readings, bills and flags will be deleted, and asks you to type the meter ID; building totals are then recalculated without it.
+
 ## Summaries
 
 If you may generate summaries, **Write summary** (or **Write it again**) on a day creates a new one. A summary is published only if every number in it matches the database; otherwise the system retries and, if needed, falls back to a plain template summary that is always correct but less fluent. The page says which writer produced the text. If the figures change after a new upload, the summary is marked **out of date** until regenerated.

@@ -16,7 +16,7 @@ from energyaudit.settings import load_settings
 
 # Load the project's real settings.toml, optionally with a few values replaced for one test.
 def default_settings(**over):
-    s = load_settings(ROOT / "config" / "settings.toml")
+    s = load_settings(ROOT / "config" / "examples" / "science_building.toml")
     return s.replace(over) if over else s
 
 

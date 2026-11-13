@@ -41,6 +41,17 @@ Settings live in `config/settings.toml`, in a table named for the first part of 
 | `csv.decimal` | `.` | ., , | file only | Use ',' for files such as 12,5. |
 | `csv.max_upload_mb` | `20` MB | 1 to 500 | file only | Larger uploads are refused. |
 
+## KPLC bills
+
+| Setting | Default | Allowed | Where | What it does |
+|---|---|---|---|---|
+| `bills.dayfirst` | `True` | true / false | file only | Kenyan bills write 03/04/2026 as 3 April. Turn off only if your files use month-first dates. ISO dates (2026-04-03) always work. |
+| `bills.high_pct` | `30.0` % | 5 to 500 | console + file | Flag a bill whose units per day are this much above the average of the meter's earlier bills. |
+| `bills.low_pct` | `40.0` % | 5 to 99 | console + file | Flag a bill whose units per day are this much below that average (possible estimate, fault or vacated space). |
+| `bills.min_history` | `3` bills | 1 to 24 | console + file | A bill is compared only when the meter has at least this many earlier bills. |
+| `bills.reconcile_pct` | `5.0` % | 0.5 to 50 | console + file | When a meter also has smart-meter readings for the whole billing period, flag the bill if it differs from the metered energy by more than this. |
+| `bills.reconcile_min_coverage_pct` | `98.0` % | 50 to 100 | console + file | A bill is compared with the smart meter only when the readings cover at least this share of the billing period. Lower coverage would make the metered total too small and cause false alarms. |
+
 ## Analysis
 
 | Setting | Default | Allowed | Where | What it does |
@@ -105,6 +116,7 @@ Settings live in `config/settings.toml`, in a table named for the first part of 
 |---|---|---|---|---|
 | `paths.database` | `instance/audit.db` | text | file only | SQLite file. Relative paths are relative to the project folder. |
 | `paths.uploads` | `instance/uploads` | text | file only | Original uploaded CSV files are kept here for audit. |
+| `paths.exports` | `instance/exports` | text | file only | The consolidated KPLC bills CSV (bills_consolidated.csv) is written here after every bill import. |
 
 ## Meters
 

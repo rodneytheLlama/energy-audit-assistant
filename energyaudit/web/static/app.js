@@ -5,9 +5,15 @@
   var b = document.getElementById('theme-toggle');
   if (b) b.addEventListener('click', function () {
     var cur = document.documentElement.getAttribute('data-theme');
-    if (!cur) cur = 'light';
+    if (!cur) cur = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     var next = cur === 'dark' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', next);
     try { localStorage.setItem('ea-theme', next); } catch (e) {}
   });
 })();
+
+// A drop-down marked data-autosubmit sends its form as soon as a choice is made (used for the meter list on the daily report,
+// which has too many meters for tabs). Without JavaScript the Show button next to it does the same thing.
+document.querySelectorAll('select[data-autosubmit]').forEach(function (sel) {
+  sel.addEventListener('change', function () { if (sel.form) sel.form.submit(); });
+});

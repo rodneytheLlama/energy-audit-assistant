@@ -1,14 +1,45 @@
 {% extends "base.html" %}{% from "_m.html" import csrf with context %}{% block title %}Meters{% endblock %}{% block content %}
-{# PAGE: choose which meters add up to the building total. Sub-meters that are already inside a main meter must be excluded to avoid double counting. #}
+{# PAGE: the meter register. Each meter has its own KPLC account. Add a meter, remove one, rename it, and choose which count towards the building total. #}
 <h1>Meters</h1>
-<p class="lede">Choose which meters add up to the building total. A sub-meter that measures part of what the main meter already measures should be left out, otherwise energy is counted twice.</p>
-{% if can('meters.edit') %}{% for m in rows %}<form id="mf-{{ loop.index }}" method="post">{{ csrf() }}<input type="hidden" name="meter_id" value="{{ m.meter_id }}"></form>{% endfor %}{% endif %}
-<div class="table-wrap"><table><thead><tr><th>Meter</th><th>Name shown</th><th>Counts towards total</th><th class="r">Readings</th><th>From</th><th>To</th>{% if can('meters.edit') %}<th></th>{% endif %}</tr></thead><tbody>
+<p class="lede">{{ total.n }} meter{{ '' if total.n == 1 else 's' }} in {{ brand }}. Each meter has its own KPLC account, and bills are matched to meters by that account number.
+{% if total.no_acct %}<strong>{{ total.no_acct }}</strong> {{ 'has' if total.no_acct == 1 else 'have' }} no account number yet, so bills cannot be matched to {{ 'it' if total.no_acct == 1 else 'them' }}.{% endif %}</p>
+
+{% if can('meters.add') %}
+<section class="panel" id="add"><h2 class="sub">Add a meter</h2>
+  <form method="post" action="{{ url_for('meter_add') }}">{{ csrf() }}
+    <div class="filters">
+      <label>Meter ID <input name="meter_id" required maxlength="40" placeholder="UT-101" pattern="[A-Za-z0-9][A-Za-z0-9._\-]*"><span class="hint">Short code used in meter files</span></label>
+      <label>Name <input name="label" required maxlength="80" placeholder="Level 12 East - Offices"></label>
+      <label>KPLC account no. <input name="kplc_account" maxlength="20" placeholder="90000201" inputmode="numeric"><span class="hint">From the top of the KPLC bill</span></label>
+      <label>Meter no. <input name="meter_no" maxlength="30" placeholder="4123456789"><span class="hint">Printed on the meter</span></label>
+      <label>Location <input name="location" maxlength="80" placeholder="Level 12, East wing"></label>
+      <label class="check"><input type="checkbox" name="include" value="1" checked> Counts towards building total</label>
+      <button class="btn primary">Add meter</button>
+    </div>
+  </form>
+  <details class="why"><summary>Add many meters from a CSV list</summary>
+    <form method="post" action="{{ url_for('meter_import') }}" enctype="multipart/form-data" class="filters">{{ csrf() }}
+      <label>CSV file <input type="file" name="file" accept=".csv,text/csv" required><span class="hint">Columns: meter_id, label, kplc_account, meter_no, location, include_in_total</span></label>
+      <button class="btn">Add from list</button>
+    </form>
+  </details>
+</section>
+{% endif %}
+
+<form method="get" class="filters"><label>Search <input type="search" name="q" value="{{ q }}" placeholder="ID, name, account, meter no."></label><button class="btn small">Search</button>{% if q %}<a href="{{ url_for('meters') }}">Show all</a>{% endif %}</form>
+
+{% if can('meters.edit') %}{% for m in rows %}<form id="mf-{{ loop.index }}" method="post">{{ csrf() }}<input type="hidden" name="meter_id" value="{{ m.meter_id }}"><input type="hidden" name="q" value="{{ q }}"></form>{% endfor %}{% endif %}
+<div class="table-wrap"><table class="compact"><thead><tr><th>Meter</th><th>Name</th><th>KPLC account</th><th>Meter no.</th><th>Location</th><th>In total</th><th class="r">Readings</th><th class="r">Bills</th>{% if can('meters.edit') or can('meters.remove') %}<th></th>{% endif %}</tr></thead><tbody>
 {% for m in rows %}<tr><td class="num">{{ m.meter_id }}</td>
 {% if can('meters.edit') %}
 <td><input form="mf-{{ loop.index }}" name="label" value="{{ m.label }}" maxlength="80" aria-label="Name for {{ m.meter_id }}"></td>
-<td><label class="check"><input form="mf-{{ loop.index }}" type="checkbox" name="include" value="1"{% if m.include_in_total %} checked{% endif %}> Yes</label></td>
-{% else %}<td>{{ m.label }}</td><td>{{ 'Yes' if m.include_in_total else 'No' }}</td>{% endif %}
-<td class="r num">{{ m.n|num(0) }}</td><td>{{ m.first_day|shortdate if m.first_day else '–' }}</td><td>{{ m.last_day|shortdate if m.last_day else '–' }}</td>
-{% if can('meters.edit') %}<td><button form="mf-{{ loop.index }}" class="btn small">Save</button></td>{% endif %}</tr>{% endfor %}</tbody></table></div>
+<td><input form="mf-{{ loop.index }}" name="kplc_account" value="{{ m.kplc_account or '' }}" maxlength="20" size="10" aria-label="KPLC account for {{ m.meter_id }}"></td>
+<td><input form="mf-{{ loop.index }}" name="meter_no" value="{{ m.meter_no or '' }}" maxlength="30" size="12" aria-label="Meter number for {{ m.meter_id }}"></td>
+<td><input form="mf-{{ loop.index }}" name="location" value="{{ m.location or '' }}" maxlength="80" aria-label="Location of {{ m.meter_id }}"></td>
+<td><input form="mf-{{ loop.index }}" type="checkbox" name="include" value="1"{% if m.include_in_total %} checked{% endif %} aria-label="{{ m.meter_id }} counts towards total"></td>
+{% else %}<td>{{ m.label }}</td><td class="num">{{ m.kplc_account or '–' }}</td><td class="num">{{ m.meter_no or '–' }}</td><td>{{ m.location or '–' }}</td><td>{{ 'Yes' if m.include_in_total else 'No' }}</td>{% endif %}
+<td class="r num">{{ m.n|num(0) }}</td><td class="r num">{% if can('bills.view') and m.n_bills %}<a href="{{ url_for('bills_page', meter=m.meter_id) }}">{{ m.n_bills }}</a>{% else %}{{ m.n_bills }}{% endif %}</td>
+{% if can('meters.edit') or can('meters.remove') %}<td class="rowbtns">{% if can('meters.edit') %}<button form="mf-{{ loop.index }}" class="btn small">Save</button>{% endif %}{% if can('meters.remove') %} <a class="btn small" href="{{ url_for('meter_remove', mid=m.meter_id) }}">Remove</a>{% endif %}</td>{% endif %}</tr>
+{% else %}<tr><td colspan="9" class="muted">No meters{% if q %} match “{{ q }}”{% endif %}.</td></tr>{% endfor %}</tbody></table></div>
+<p class="muted small">A sub-meter that measures part of what another meter already measures should be left out of the total, otherwise energy is counted twice. In this building every meter is a separate KPLC supply, so all count.</p>
 {% endblock %}

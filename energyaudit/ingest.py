@@ -56,8 +56,9 @@ def register_meter(conn: sqlite3.Connection, settings: Settings, meter_id: str) 
     seed = settings.meter_seeds.get(meter_id, {})
     label = str(seed.get("label") or meter_id)
     include = bool(seed.get("include_in_total", settings["meters.default_include"]))
-    conn.execute("INSERT INTO meters(meter_id,label,include_in_total,created_at) VALUES(?,?,?,?)",
-                 (meter_id, label, int(include), now_iso()))
+    conn.execute("INSERT INTO meters(meter_id,label,include_in_total,created_at,kplc_account,meter_no,location) VALUES(?,?,?,?,?,?,?)",
+                 (meter_id, label, int(include), now_iso(), seed.get("kplc_account") or None, seed.get("meter_no") or None,
+                  seed.get("location") or None))
     return True
 
 
@@ -146,14 +147,15 @@ def import_csv(conn: sqlite3.Connection, settings: Settings, data: bytes, filena
 
 # Writes the receipt: one row in 'imports' (who, when, how many rows) and one row per problem in
 # 'import_issues'. 'info' notes are not counted as issues, only warnings and errors.
-def _record(conn: sqlite3.Connection, rep: ImportReport, user: str, size: int, commit: bool = True) -> int:
+# 'kind' says which door the file came through: 'readings' (smart-meter CSV) or 'bills' (KPLC bills, see bills.py).
+def _record(conn: sqlite3.Connection, rep: ImportReport, user: str, size: int, commit: bool = True, kind: str = "readings") -> int:
     cur = conn.execute(
         """INSERT INTO imports(filename,sha256,size_bytes,uploaded_by,uploaded_at,rows_total,rows_loaded,rows_rejected,
-                               rows_replaced,rows_unchanged,issues_count,first_day,last_day,status)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                               rows_replaced,rows_unchanged,issues_count,first_day,last_day,status,kind)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (rep.filename, rep.sha256, size, user, now_iso(), rep.rows_total, rep.rows_loaded, rep.rows_rejected,
          rep.rows_replaced, rep.rows_unchanged, sum(i.count for i in rep.issues if i.severity != "info"),
-         rep.first_day, rep.last_day, rep.status))
+         rep.first_day, rep.last_day, rep.status, kind))
     iid = cur.lastrowid
     conn.executemany(
         "INSERT INTO import_issues(import_id,kind,severity,meter_id,day,ts_start,ts_end,count,detail) VALUES(?,?,?,?,?,?,?,?,?)",

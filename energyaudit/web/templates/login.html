@@ -2,7 +2,6 @@
 {# PAGE: the sign-in form (with its CSRF token). After repeated failures the account is locked for a while. #}
 {% block content %}
 <section class="login">
-    <span class="eyebrow">Welcome</span>
   <h1>Sign in</h1>
   <p class="lede">Daily energy reports for {{ brand }}.</p>
   {% if error %}<p class="flash warn" role="alert">{{ error }}</p>{% endif %}

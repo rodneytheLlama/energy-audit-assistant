@@ -1,0 +1,55 @@
+{% extends "base.html" %}{% from "_m.html" import csrf with context %}{% block title %}KPLC bills{% endblock %}{% block content %}
+{# PAGE: monthly KPLC bills per meter with cost and flags, month totals, the upload form and the consolidated CSV. #}
+<h1>KPLC bills</h1>
+<p class="lede">One bill per meter per month, taken from the Kenya Power and Lighting Company account of each meter. Bills are checked when uploaded, joined to their meter by account number, and written to one consolidated CSV.</p>
+
+{% if can('bills.upload') %}
+<section class="panel"><h2 class="sub">Upload bill files</h2>
+  <form method="post" action="{{ url_for('bills_upload') }}" enctype="multipart/form-data">{{ csrf() }}
+    <div class="filters">
+      <label>Bill files (CSV) <input type="file" name="files" accept=".csv,text/csv" multiple required></label>
+      <label class="check"><input type="checkbox" name="dry" value="1"> Check only, do not save</label>
+      {% if can('meters.add') %}<label class="check"><input type="checkbox" name="register" value="1"> Register unknown accounts as new meters</label>{% endif %}
+      <button class="btn primary">Upload</button>
+    </div>
+    <p class="hint">Column headings are matched by meaning (“Account No”, “A/C NO”, “Units (kWh)”, “Prev. Reading”…). Dates are read day first. Amounts such as “KES 12,345.60” are fine. Rows with a problem are rejected and listed; nothing is changed silently.</p>
+  </form>
+</section>
+{% endif %}
+
+{% if not months %}
+<section class="panel"><p>No bills yet. Upload the KPLC bill files for the meters above, or run <code>python -m energyaudit demo</code> to load an example.</p></section>
+{% else %}
+<form method="get" class="filters">
+  <label>Billing month <select name="month">{% if meter %}<option value="all"{% if not month %} selected{% endif %}>All months</option>{% endif %}{% for m in months %}<option value="{{ m }}"{% if m == month %} selected{% endif %}>{{ m }}</option>{% endfor %}</select></label>
+  <label>Meter ID <input name="meter" value="{{ meter or '' }}" size="8" placeholder="all"></label>
+  <label class="check"><input type="checkbox" name="flagged" value="1"{% if only_flagged %} checked{% endif %}> Only flagged</label>
+  <button class="btn small">Show</button>
+  {% if can('export.csv') %}<a class="btn small" href="{{ url_for('bills_export') }}">Download consolidated CSV</a>{% endif %}
+</form>
+<dl class="facts">
+  <div><dt>Bills shown</dt><dd class="num">{{ rows|length }}</dd></div>
+  <div><dt>Energy billed</dt><dd class="num">{{ sums.kwh|num(0) }} kWh</dd></div>
+  <div><dt>Amount</dt><dd class="num">KES {{ sums.kes|num(0) }}</dd></div>
+  <div><dt>Flagged</dt><dd class="num">{{ sums.flagged }}</dd></div>
+</dl>
+<h2 class="sub">{{ (meter_label ~ ' (' ~ meter ~ ')') if meter else 'All meters' }} · {{ month or 'all months' }}</h2>
+<div class="table-wrap"><table class="compact"><thead><tr><th>Meter</th><th>Account</th><th>Period</th><th class="r">Units kWh</th><th class="r">kWh/day</th><th class="r">kVA</th><th class="r">Amount KES</th><th class="r">KES/kWh</th><th class="r">vs usual</th><th>Notes</th></tr></thead><tbody>
+{% for b in rows %}<tr{% if b.severity == 'warning' %} class="warn"{% endif %}>
+<td><a href="{{ url_for('bills_page', meter=b.meter_id) }}" title="{{ b.meter_label }}">{{ b.meter_id }}</a></td><td class="num">{{ b.account_no }}</td>
+<td class="num">{{ b.period_start|shortdate }} – {{ b.period_end|shortdate }}</td><td class="r num">{{ b.units_kwh|num(0) }}</td><td class="r num">{{ b.kwh_per_day|num(1) }}</td>
+<td class="r num">{{ b.max_demand_kva|num(1) if b.max_demand_kva else '–' }}</td><td class="r num">{{ b.total_amount|num(0) if b.total_amount else '–' }}</td><td class="r num">{{ b.cost_per_kwh|num(1) if b.cost_per_kwh else '–' }}</td>
+<td class="r num">{{ ('%+.0f%%' % b.vs_history_pct) if b.vs_history_pct is not none else '–' }}</td>
+<td>{% for sev, text in b.flags %}<span class="pill {{ 'warning' if sev == 'warning' else '' }}">{{ text }}</span> {% endfor %}</td></tr>
+{% else %}<tr><td colspan="10" class="muted">No bills match.</td></tr>{% endfor %}</tbody></table></div>
+<p class="muted small">“vs usual” compares kWh per day with the average of the meter's own earlier bills (needs {{ min_history }} earlier bills). “Bill differs from the smart meter” appears only when smart-meter readings cover the whole billing period. Thresholds are under Admin › Settings › KPLC bills.</p>
+
+<h2>Bills by month</h2>
+<div class="table-wrap"><table class="compact"><thead><tr><th>Month</th><th class="r">Bills</th><th class="r">Energy kWh</th><th class="r">Amount KES</th><th class="r">Estimated reads</th></tr></thead><tbody>
+{% for t in totals %}<tr><td><a href="{{ url_for('bills_page', month=t.month) }}">{{ t.month }}</a></td><td class="r num">{{ t.bills }}</td><td class="r num">{{ t.kwh|num(0) }}</td><td class="r num">{{ t.kes|num(0) }}</td><td class="r num">{{ t.estimated }}</td></tr>{% endfor %}</tbody></table></div>
+<p class="muted small">The consolidated CSV is also saved on the server as <code>{{ csv_path }}</code> after every upload.</p>
+{% if imps %}<h2>Recent bill uploads</h2>
+<div class="table-wrap"><table class="compact"><thead><tr><th>When</th><th>File</th><th>By</th><th class="r">Bills</th><th class="r">Rejected</th><th>Status</th></tr></thead><tbody>
+{% for i in imps %}<tr><td>{{ i.uploaded_at[:16]|replace('T',' ') }}</td><td><a href="{{ url_for('import_detail', iid=i.id) }}">{{ i.filename }}</a></td><td>{{ i.uploaded_by }}</td><td class="r num">{{ i.rows_loaded }}</td><td class="r num">{{ i.rows_rejected }}</td><td>{{ i.status }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% endif %}
+{% endblock %}

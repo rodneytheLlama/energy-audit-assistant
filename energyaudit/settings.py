@@ -54,8 +54,8 @@ class Spec:
 # The settings table
 # --------------------------------------------------------------------------- #
 # Group names, used to organise the Admin > Settings page and the generated reference.
-G_SITE, G_DATA, G_CSV, G_ANA, G_ANOM, G_SUM, G_WEB, G_PATH = (
-    "Building & site", "Data handling", "CSV format", "Analysis",
+G_SITE, G_DATA, G_CSV, G_BILL, G_ANA, G_ANOM, G_SUM, G_WEB, G_PATH = (
+    "Building & site", "Data handling", "CSV format", "KPLC bills", "Analysis",
     "Anomaly rules", "AI summary", "Web application", "Paths",
 )
 
@@ -110,6 +110,24 @@ SPECS: list[Spec] = [
          G_CSV, choices=("auto", "comma", "semicolon", "tab", "pipe")),
     Spec("csv.decimal", "choice", ".", "Decimal mark", "Use ',' for files such as 12,5.", G_CSV, choices=(".", ",")),
     Spec("csv.max_upload_mb", "int", 20, "Maximum upload size", "Larger uploads are refused.", G_CSV, min=1, max=500, unit="MB"),
+    # ---- KPLC bills -------------------------------------------------------
+    # How the bill reader understands Kenya Power and Lighting Company (KPLC) bill files, and when a bill is flagged.
+    # Bills are monthly, so these rules compare a bill with the same meter's own earlier bills (per day, so a 28-day
+    # and a 33-day bill compare fairly).
+    Spec("bills.dayfirst", "bool", True, "Dates are day-first",
+         "Kenyan bills write 03/04/2026 as 3 April. Turn off only if your files use month-first dates. ISO dates (2026-04-03) always work.", G_BILL),
+    Spec("bills.high_pct", "float", 30.0, "Bill high: flag above", "Flag a bill whose units per day are this much above the average of the meter's earlier bills.",
+         G_BILL, min=5, max=500, ui=True, unit="%"),
+    Spec("bills.low_pct", "float", 40.0, "Bill low: flag below", "Flag a bill whose units per day are this much below that average (possible estimate, fault or vacated space).",
+         G_BILL, min=5, max=99, ui=True, unit="%"),
+    Spec("bills.min_history", "int", 3, "Earlier bills needed", "A bill is compared only when the meter has at least this many earlier bills.",
+         G_BILL, min=1, max=24, ui=True, unit="bills"),
+    Spec("bills.reconcile_pct", "float", 5.0, "Bill vs smart meter: tolerance",
+         "When a meter also has smart-meter readings for the whole billing period, flag the bill if it differs from the metered energy by more than this.",
+         G_BILL, min=0.5, max=50, ui=True, unit="%"),
+    Spec("bills.reconcile_min_coverage_pct", "float", 98.0, "Bill vs smart meter: readings needed",
+         "A bill is compared with the smart meter only when the readings cover at least this share of the billing period. Lower coverage would "
+         "make the metered total too small and cause false alarms.", G_BILL, min=50, max=100, ui=True, unit="%"),
     # ---- analysis ---------------------------------------------------------
     Spec("analysis.baseline_days", "int", 28, "Baseline look-back",
          "How many calendar days back to search for comparable days when building the 'typical' level.",
@@ -179,6 +197,7 @@ SPECS: list[Spec] = [
     # ---- paths ------------------------------------------------------------
     Spec("paths.database", "str", "instance/audit.db", "Database file", "SQLite file. Relative paths are relative to the project folder.", G_PATH),
     Spec("paths.uploads", "str", "instance/uploads", "Upload archive", "Original uploaded CSV files are kept here for audit.", G_PATH),
+    Spec("paths.exports", "str", "instance/exports", "Exports folder", "The consolidated KPLC bills CSV (bills_consolidated.csv) is written here after every bill import.", G_PATH),
     # ---- meters (defaults for meters not listed in [meters.*]) -------------
     Spec("meters.default_include", "bool", True, "New meters count towards building total",
          "Applies to meters that appear in a CSV but are not listed under [meters.*]. Set false if unknown meters are usually sub-meters.", G_DATA, ui=True),
@@ -387,9 +406,9 @@ def _flatten(doc: dict, source: str) -> tuple[dict[str, Any], dict[str, dict]]:
                 if k == "default_include":
                     flat["meters.default_include"] = v
                 elif isinstance(v, dict):
-                    bad = set(v) - {"label", "include_in_total"}
+                    bad = set(v) - {"label", "include_in_total", "kplc_account", "meter_no", "location"}
                     if bad:
-                        raise SettingError(f"{source}: [meters.{k}] unknown key(s): {', '.join(sorted(bad))}. Allowed: label, include_in_total")
+                        raise SettingError(f"{source}: [meters.{k}] unknown key(s): {', '.join(sorted(bad))}. Allowed: label, include_in_total, kplc_account, meter_no, location")
                     meters[str(k)] = v
                 else:
                     raise SettingError(f"{source}: meters.{k} must be a table like [meters.{k}]")

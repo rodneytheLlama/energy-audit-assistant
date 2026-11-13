@@ -14,11 +14,12 @@ from typing import Any
 from .settings import SPEC_BY_KEY, SettingError, Settings, coerce, load_settings
 
 # Stored in the meta table so a future version of the program can tell how old a database file is.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2          # 2 = KPLC accounts on meters, the bills table, and imports.kind (older databases are upgraded automatically)
 
 # ---- Step 1: the schema (the list of shelves in the pantry) ----
 # Tables, in the order they appear below:
-#   meta, meters         - small facts, and one row per electricity meter
+#   meta, meters         - small facts, and one row per electricity meter (with its KPLC account number)
+#   bills                - one row per KPLC bill: account, billing period, units (kWh), demand (kVA) and the charges
 #   imports              - one row per uploaded CSV file (what was loaded, by whom, how many rows bad)
 #   import_issues        - the inspector's complaints for each import (ON DELETE CASCADE: delete an
 #                          import and its issues go too)
@@ -39,7 +40,10 @@ CREATE TABLE IF NOT EXISTS meters(
   meter_id TEXT PRIMARY KEY,
   label TEXT NOT NULL,
   include_in_total INTEGER NOT NULL DEFAULT 1,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  kplc_account TEXT,              -- the Kenya Power and Lighting Company account this meter is billed under
+  meter_no TEXT,                  -- the number printed on the physical meter (as it appears on the KPLC bill)
+  location TEXT                   -- free text: floor, wing or plant room
 );
 
 CREATE TABLE IF NOT EXISTS imports(
@@ -56,7 +60,8 @@ CREATE TABLE IF NOT EXISTS imports(
   rows_unchanged INTEGER NOT NULL DEFAULT 0,
   issues_count INTEGER NOT NULL DEFAULT 0,
   first_day TEXT, last_day TEXT,
-  status TEXT NOT NULL            -- ok | warnings | failed
+  status TEXT NOT NULL,           -- ok | warnings | failed
+  kind TEXT NOT NULL DEFAULT 'readings'   -- readings (smart-meter CSV) | bills (KPLC bills)
 );
 
 CREATE TABLE IF NOT EXISTS import_issues(
@@ -82,6 +87,29 @@ CREATE TABLE IF NOT EXISTS readings(
   PRIMARY KEY(meter_id, ts_utc)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS ix_readings_day ON readings(day, meter_id);
+
+-- One row per KPLC bill (one meter, one billing period).  period_start / period_end are the first and last
+-- calendar day the bill covers.  units_kwh is what KPLC billed; the readings are kept so the sum can be re-checked.
+CREATE TABLE IF NOT EXISTS bills(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  meter_id TEXT NOT NULL REFERENCES meters(meter_id) ON DELETE CASCADE,
+  account_no TEXT NOT NULL,
+  meter_no TEXT,
+  bill_no TEXT, bill_date TEXT, due_date TEXT,
+  period_start TEXT NOT NULL, period_end TEXT NOT NULL,
+  tariff TEXT,
+  read_type TEXT NOT NULL DEFAULT 'unknown',   -- actual | estimated | unknown
+  prev_reading REAL, curr_reading REAL, multiplier REAL,
+  units_kwh REAL NOT NULL,
+  max_demand_kva REAL,
+  energy_charge REAL, demand_charge REAL, fuel_cost_charge REAL, forex_adjustment REAL, inflation_adjustment REAL,
+  erc_levy REAL, warma_levy REAL, rep_levy REAL, vat REAL, other_charges REAL,
+  total_amount REAL,
+  import_id INTEGER REFERENCES imports(id),
+  UNIQUE(account_no, period_start, period_end)
+);
+CREATE INDEX IF NOT EXISTS ix_bills_meter ON bills(meter_id, period_start);
+CREATE INDEX IF NOT EXISTS ix_bills_period ON bills(period_end);
 
 CREATE TABLE IF NOT EXISTS daily_metrics(
   day TEXT NOT NULL,
@@ -209,16 +237,38 @@ def connect(path: str | Path) -> sqlite3.Connection:
     return conn
 
 
+# Upgrade a database made by an older version of the program: CREATE TABLE IF NOT EXISTS never changes a table that
+# already exists, so new columns on old tables are added here, only if they are missing. Existing data is untouched.
+def _upgrade(conn: sqlite3.Connection) -> None:
+    def cols(table: str) -> set[str]:
+        return {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+    for col in ("kplc_account", "meter_no", "location"):
+        if col not in cols("meters"):
+            conn.execute(f"ALTER TABLE meters ADD COLUMN {col} TEXT")
+    if "kind" not in cols("imports"):
+        conn.execute("ALTER TABLE imports ADD COLUMN kind TEXT NOT NULL DEFAULT 'readings'")
+    # One KPLC account belongs to exactly one meter here (the 'each meter has its own account' rule). Created after the
+    # column exists, and only counts rows where an account number has actually been entered.
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_meters_account ON meters(kplc_account) "
+                 "WHERE kplc_account IS NOT NULL AND kplc_account != ''")
+
+
 # Builds any missing tables, records the schema version (INSERT OR IGNORE: never overwrite it), and
 # seeds the default roles the first time only. Safe to call on every start.
 def init_db(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    old = conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+    _upgrade(conn)
     conn.execute("INSERT OR IGNORE INTO meta(key,value) VALUES('schema_version',?)", (str(SCHEMA_VERSION),))
+    conn.execute("UPDATE meta SET value=? WHERE key='schema_version' AND CAST(value AS INTEGER) < ?", (str(SCHEMA_VERSION), SCHEMA_VERSION))
     conn.commit()
     # Imported here, not at the top, to avoid a circular import (auth also uses this module).
-    from .auth import seed_roles
+    from .auth import grant_new_defaults, seed_roles
     if conn.execute("SELECT COUNT(*) c FROM roles").fetchone()["c"] == 0:
         seed_roles(conn)
+    elif old is not None and int(old["value"]) < 2:
+        # Upgrading from version 1: give the built-in roles the new keys (bills, add/remove meters) they hold by default.
+        grant_new_defaults(conn, ["meters.add", "meters.remove", "bills.view", "bills.upload"])
 
 
 # ---- Step 4: audit trail and shared context ----

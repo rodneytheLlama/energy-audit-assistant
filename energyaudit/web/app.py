@@ -23,7 +23,7 @@ from pathlib import Path
 from flask import (Flask, Response, abort, flash, g, redirect, render_template, request, send_file, session, url_for)
 from markupsafe import Markup
 
-from .. import auth, charts, fmt, reports
+from .. import auth, bills as billing, charts, fmt, meterreg, reports
 from ..analysis import BUILDING, analyse_all, analyse_days, days_to_refresh
 from ..db import Ctx, audit, now_iso
 from ..ingest import import_csv
@@ -261,8 +261,15 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
         return render_template("day.html", r=rep, profile=profile, trend=trend_svg, summ=summ, anomaly_by_id=ids,
                                BUILDING=BUILDING, provider=("Claude" if make_provider(g.s).name == "claude" else "template"))
 
-    # Home page: today's (latest) report. Anyone with 'dashboard.view'.
+    # FRONT PAGE: the first thing anyone sees, before signing in. It explains the workflow with an animated block diagram and has the
+    # 'Get started' button. It shows no data from the database (it is public), only the building and organisation names.
     @app.get("/")
+    def landing():
+        return render_template("landing.html")
+
+    # The daily report for the newest day with data. Anyone with 'dashboard.view'. (The 'Get started' button leads here;
+    # someone who is not signed in is sent to the sign-in page first and then returned here.)
+    @app.get("/report")
     @need("dashboard.view")
     def home():
         d = reports.latest_day(g.conn)
@@ -361,7 +368,7 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
     @app.get("/data")
     @need("data.view")
     def data():
-        imps = g.conn.execute("SELECT * FROM imports ORDER BY id DESC LIMIT 40").fetchall()
+        imps = g.conn.execute("SELECT * FROM imports WHERE kind='readings' ORDER BY id DESC LIMIT 40").fetchall()
         span = g.conn.execute("SELECT MIN(day) a, MAX(day) b, COUNT(*) n FROM readings").fetchone()
         return render_template("data.html", imports=imps, span=span)
 
@@ -436,8 +443,10 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
                                   ORDER BY CASE severity WHEN 'error' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, n DESC""").fetchall()
         return render_template("quality.html", low=low, gaps=gaps, kinds=kinds, thr=thr)
 
-    # The meter list. Users with 'meters.edit' can rename a meter and choose whether it counts towards the building
-    # total (leave sub-meters out, or energy is counted twice).
+    # ------------------------------------------------------------------ meters
+    # The meter register. Each meter has its own KPLC account. Users with 'meters.edit' can change a meter's name, account,
+    # meter number, location and whether it counts towards the building total (leave sub-meters out, or energy is counted
+    # twice). 'meters.add' adds meters (one by one or from a CSV list); 'meters.remove' deletes one after a confirmation page.
     @app.route("/meters", methods=["GET", "POST"])
     @need("meters.view")
     def meters():
@@ -449,20 +458,159 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
             if m is None:
                 abort(404)
             label = request.form.get("label", "").strip()[:80] or m["label"]
+            account = request.form.get("kplc_account", "").strip()
+            meter_no = request.form.get("meter_no", "").strip()
+            location = request.form.get("location", "").strip()[:80]
             inc = 1 if request.form.get("include") == "1" else 0
-            g.conn.execute("UPDATE meters SET label=?, include_in_total=? WHERE meter_id=?", (label, inc, mid))
-            log("meter_edited", mid, {"label": [m["label"], label], "include_in_total": [m["include_in_total"], inc]})
+            errs = meterreg.problems(g.conn, mid, label, account, meter_no, current_id=mid)
+            if errs:
+                flash(errs[0], "warn")
+                return redirect(url_for("meters", q=request.form.get("q") or None))
+            g.conn.execute("UPDATE meters SET label=?, include_in_total=?, kplc_account=?, meter_no=?, location=? WHERE meter_id=?",
+                           (label, inc, account or None, meter_no or None, location or None, mid))
+            log("meter_edited", mid, {"label": [m["label"], label], "include_in_total": [m["include_in_total"], inc],
+                                      "kplc_account": [m["kplc_account"], account or None], "meter_no": [m["meter_no"], meter_no or None]})
             g.conn.commit()
             if inc != m["include_in_total"]:
                 analyse_all(g.conn, g.s)
                 flash("Meter updated. Building totals were recalculated for every day.", "ok")
             else:
                 flash("Meter updated.", "ok")
-            return redirect(url_for("meters"))
-        rows = g.conn.execute("""SELECT m.*, (SELECT MIN(day) FROM readings r WHERE r.meter_id=m.meter_id) first_day,
+            return redirect(url_for("meters", q=request.form.get("q") or None))
+        q = request.args.get("q", "").strip()[:60]
+        where, args = "", []
+        if q:
+            where = "WHERE m.meter_id LIKE ? OR m.label LIKE ? OR m.kplc_account LIKE ? OR m.meter_no LIKE ? OR m.location LIKE ?"
+            args = [f"%{q}%"] * 5
+        rows = g.conn.execute(f"""SELECT m.*, (SELECT MIN(day) FROM readings r WHERE r.meter_id=m.meter_id) first_day,
                                  (SELECT MAX(day) FROM readings r WHERE r.meter_id=m.meter_id) last_day,
-                                 (SELECT COUNT(*) FROM readings r WHERE r.meter_id=m.meter_id) n FROM meters m ORDER BY m.meter_id""").fetchall()
-        return render_template("meters.html", rows=rows)
+                                 (SELECT COUNT(*) FROM readings r WHERE r.meter_id=m.meter_id) n,
+                                 (SELECT COUNT(*) FROM bills b WHERE b.meter_id=m.meter_id) n_bills FROM meters m {where} ORDER BY m.meter_id""", args).fetchall()
+        total = g.conn.execute("SELECT COUNT(*) n, SUM(include_in_total) inc, SUM(CASE WHEN kplc_account IS NULL OR kplc_account='' THEN 1 ELSE 0 END) no_acct FROM meters").fetchone()
+        return render_template("meters.html", rows=rows, q=q, total=total)
+
+    # Add one meter. The checks (unique ID, unique KPLC account, sensible formats) live in meterreg.problems.
+    @app.post("/meters/add")
+    @need("meters.add")
+    def meter_add():
+        f = request.form
+        errs = meterreg.add_meter(g.conn, g.s, f.get("meter_id", ""), f.get("label", ""), f.get("kplc_account", ""), f.get("meter_no", ""),
+                                  f.get("location", ""), f.get("include", "1") == "1")
+        if errs:
+            for e in errs:
+                flash(e, "warn")
+            return redirect(url_for("meters") + "#add")
+        mid = f["meter_id"].strip()
+        log("meter_added", mid, {"label": f.get("label", "").strip(), "kplc_account": f.get("kplc_account", "").strip() or None})
+        g.conn.commit()
+        flash(f"Meter {mid} added. Upload its KPLC bills on the Bills page and they will be matched to it by account number.", "ok")
+        return redirect(url_for("meters", q=mid))
+
+    # Add many meters from a CSV list (meter_id, label, kplc_account, meter_no, location, include_in_total).
+    @app.post("/meters/import")
+    @need("meters.add")
+    def meter_import():
+        f = request.files.get("file")
+        if not f or not f.filename:
+            flash("Choose a CSV file.", "warn")
+            return redirect(url_for("meters") + "#add")
+        n, errs = meterreg.import_meter_list(g.conn, g.s, f.read(2_000_000))
+        log("meters_imported", Path(f.filename).name[:120], {"added": n, "problems": len(errs)})
+        g.conn.commit()
+        flash(f"Added {n} meter{'' if n == 1 else 's'}." + (f" {len(errs)} row{'' if len(errs) == 1 else 's'} could not be added." if errs else ""), "ok" if n else "warn")
+        for e in errs[:15]:
+            flash(e, "warn")
+        if len(errs) > 15:
+            flash(f"…and {len(errs) - 15} more problems.", "warn")
+        return redirect(url_for("meters"))
+
+    # Remove a meter. GET shows what would be lost and asks the person to type the meter ID; POST does it (only if the typed
+    # ID matches), then re-measures the building totals for the days that meter had readings.
+    @app.route("/meters/<mid>/remove", methods=["GET", "POST"])
+    @need("meters.remove")
+    def meter_remove(mid):
+        m = g.conn.execute("SELECT * FROM meters WHERE meter_id=?", (mid,)).fetchone()
+        if m is None:
+            abort(404)
+        fp = meterreg.footprint(g.conn, mid)
+        if request.method == "POST":
+            if request.form.get("confirm", "").strip() != mid:
+                flash("The meter ID you typed did not match, so nothing was removed.", "warn")
+                return redirect(url_for("meter_remove", mid=mid))
+            days = meterreg.remove_meter(g.conn, g.s, mid)
+            log("meter_removed", mid, {"label": m["label"], "kplc_account": m["kplc_account"], "readings": fp.readings, "bills": fp.bills, "flags": fp.flags})
+            g.conn.commit()
+            done = analyse_days(g.conn, g.s, days_to_refresh(g.conn, g.s, days)) if days else []
+            flash(f"Meter {mid} removed with {fp.readings:,} readings and {fp.bills} bills." + (f" Building totals were recalculated for {len(done)} days." if done else ""), "ok")
+            return redirect(url_for("meters"))
+        return render_template("meter_remove.html", m=m, fp=fp)
+
+    # ------------------------------------------------------------------ KPLC bills
+    # The Bills page: one billing month at a time (or one meter's whole history), each bill with its cost and any flags, month totals,
+    # the upload form, and the consolidated CSV download.
+    @app.get("/bills")
+    @need("bills.view")
+    def bills_page():
+        months = billing.bill_months(g.conn)
+        meter = request.args.get("meter", "").strip() or None
+        if meter and g.conn.execute("SELECT 1 FROM meters WHERE meter_id=?", (meter,)).fetchone() is None:
+            meter = None
+        month = request.args.get("month", "")
+        if meter and month in ("", "all"):
+            month = None
+        elif month not in months:
+            month = months[0] if months else None
+        rows = billing.bill_rows(g.conn, g.s, month, meter) if (month or meter) else []
+        only_flagged = request.args.get("flagged") == "1"
+        if only_flagged:
+            rows = [r for r in rows if r["flags"]]
+        sums = {"kwh": sum(r["units_kwh"] for r in rows), "kes": sum(r["total_amount"] or 0 for r in rows),
+                "flagged": sum(1 for r in rows if r["flags"]), "warn": sum(1 for r in rows if r["severity"] == "warning")}
+        return render_template("bills.html", rows=rows, months=months, month=month, meter=meter, sums=sums, only_flagged=only_flagged,
+                               totals=billing.month_totals(g.conn),
+                               imps=g.conn.execute("SELECT * FROM imports WHERE kind='bills' ORDER BY id DESC LIMIT 8").fetchall(),
+                               meter_label=(g.conn.execute("SELECT label FROM meters WHERE meter_id=?", (meter,)).fetchone()["label"] if meter else None),
+                               min_history=g.s["bills.min_history"], n_meters=g.conn.execute("SELECT COUNT(*) n FROM meters").fetchone()["n"],
+                               csv_path=str(g.s.path("paths.exports") / "bills_consolidated.csv"))
+
+    # Receive KPLC bill files. Same pattern as the smart-meter upload: size check, billing.import_bills (check + store, or only check),
+    # keep an archive copy, log it. 'register' lets bills from accounts nobody has registered create their meters.
+    @app.post("/bills/upload")
+    @need("bills.upload")
+    def bills_upload():
+        files = [f for f in request.files.getlist("files") if f and f.filename]
+        if not files:
+            flash("Choose at least one bill file.", "warn")
+            return redirect(url_for("bills_page"))
+        dry = request.form.get("dry") == "1"
+        register = request.form.get("register") == "1" and "meters.add" in g.perms
+        limit = int(g.s["csv.max_upload_mb"]) * 1024 * 1024
+        up_dir = g.s.path("paths.uploads")
+        results = []
+        for f in files:
+            raw = f.read(limit + 1)
+            name = Path(f.filename).name[:120]
+            if len(raw) > limit:
+                results.append({"name": name, "rep": None, "error": f"Larger than {g.s['csv.max_upload_mb']} MB; split the export into smaller files."})
+                continue
+            rep = billing.import_bills(g.conn, g.s, raw, name, g.user["username"], dry_run=dry, register_unknown=register)
+            if rep.ok and not dry:
+                up_dir.mkdir(parents=True, exist_ok=True)
+                (up_dir / f"{rep.import_id:05d}_{re.sub(r'[^A-Za-z0-9._-]', '_', name)}").write_bytes(raw)
+            log("bills_checked" if dry else "bills_upload", name, {"status": rep.status, "loaded": rep.rows_loaded, "replaced": rep.rows_replaced,
+                                                                   "rejected": rep.rows_rejected, "import_id": rep.import_id})
+            results.append({"name": name, "rep": rep, "error": None})
+        g.conn.commit()
+        return render_template("bills_result.html", results=results, dry=dry)
+
+    # Download the consolidated CSV (every bill, fixed columns). Optional ?from=&to= limit it by billing-period end date.
+    @app.get("/bills/export.csv")
+    @need("bills.view", "export.csv")
+    def bills_export():
+        lo, hi = span_args()
+        log("export", "bills_consolidated.csv", {"from": lo, "to": hi})
+        g.conn.commit()
+        return Response(billing.consolidated_csv(g.conn, g.s, lo, hi), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=bills_consolidated.csv"})
 
     # ------------------------------------------------------------------ exports
     # ---- Exports ----

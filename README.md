@@ -2,7 +2,7 @@
 
 Daily energy reports from smart-meter CSV files, with anomalies flagged and a plain-English summary in which **every number is checked against the database** before it is shown.
 
-Built for a university building: facilities staff upload meter exports and read one clear page per day.
+Built for **University of Nairobi Towers**: 100 meters, each with its own Kenya Power and Lighting Company (KPLC) account. Facilities staff upload smart-meter exports and KPLC bills, and read one clear page per day.
 
 ## What it does
 
@@ -10,6 +10,9 @@ Built for a university building: facilities staff upload meter exports and read 
 - **Computes** interval energy (kWh), peak demand (kW), load factor, overnight baseload and data coverage, and stores readings in SQLite.
 - **Flags anomalies** with editable rule-based thresholds against a typical level for the same kind of day.
 - **Summarises** each day in plain English with structured JSON output. An independent checker compares every number with the database. A failing draft is retried, then replaced by a template summary; unverified text is never published.
+- **Reads KPLC bills.** Bill files are matched to meters by account number, checked (units per day against the meter's own history, estimated readings, reading arithmetic, comparison with the smart meter) and written to one consolidated CSV (`bills_consolidated.csv`).
+- **Add and remove meters in the app** (Meters page), singly or from a CSV list. Removal shows what will be lost and asks you to type the meter ID.
+- **Front page** with an animated block diagram of how the data flows; the button there opens the daily report.
 - **Web app with roles.** The administrator controls users, roles, permissions and settings. The user side has fewer privileges, editable by the administrator at any time.
 
 ## Quick start
@@ -17,7 +20,7 @@ Built for a university building: facilities staff upload meter exports and read 
 ```
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-python -m energyaudit demo --users      # sample data and three demo accounts
+python -m energyaudit demo --users      # UoN Towers sample data (100 meters, 8 months of bills) and three demo accounts
 python -m energyaudit serve             # http://127.0.0.1:8080
 ```
 
@@ -42,7 +45,7 @@ energyaudit/           application code (engine, summary/, web/)
 tests/                 automated tests
 eval/                  hallucination evaluation and reader-study tools
 docs/                  documentation
-sample_data/           synthetic data with known injected faults
+sample_data/           synthetic data with known injected faults (uon_towers = 100 meters; science_building = small set used by tests and eval)
 instance/              database and keys (created at run time; never share)
 ```
 
@@ -57,4 +60,5 @@ python -m pytest -q
 - The number guard is tested against a simulated writer and tampered text. The hallucination rate of the real model is **not yet measured** (needs an API key): `python eval/run_hallucination_eval.py --claude`.
 - The two-reader comparison needs two real readers: see `docs/READER_STUDY.md`. No results exist yet.
 - The guard checks numbers, not explanations. See `docs/DESIGN.md`.
-- All sample data is synthetic.
+- All sample data is synthetic, including KPLC account numbers, meter numbers and tariff rates. KPLC does not publish a CSV bill format: the headings accepted are inferred from its printed bill and are matched by meaning. Real bills usually arrive as PDF or portal statements and must first be exported or transcribed to CSV (`sample_data/uon_towers/kplc_bills_messy_example.csv` shows the tolerance).
+- The hallucination evaluation still runs on the small science-building dataset (`config/examples/science_building.toml`).

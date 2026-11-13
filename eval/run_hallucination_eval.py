@@ -49,7 +49,7 @@ OUT = ROOT / "eval" / "results"
 def build_env(tmp: Path):
     cfg_dir = tmp / "config"
     cfg_dir.mkdir()
-    shutil.copyfile(ROOT / "config" / "settings.toml", cfg_dir / "settings.toml")
+    shutil.copyfile(ROOT / "config" / "examples" / "science_building.toml", cfg_dir / "settings.toml")
     data = tmp / "data"
     info = sampledata.generate(data, days=120)
     ctx = Ctx.load(cfg_dir / "settings.toml")

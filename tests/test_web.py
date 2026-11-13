@@ -75,7 +75,7 @@ def as_user(env, name):
 
 # A stranger opening the home page is sent to the login page.
 def test_requires_login(env):
-    r = Client(env[0]).get("/")
+    r = Client(env[0]).get("/report")
     assert r.status_code == 302 and "/login" in r.headers["Location"]
 
 
@@ -100,7 +100,7 @@ def test_post_without_csrf_is_rejected(env):
 # Smoke test: the admin can open every page and export without an error.
 def test_every_page_renders_for_admin(env):
     cl = as_user(env, "admin")
-    pages = ["/", "/history", "/anomalies", "/anomalies?status=all&severity=critical", "/data", "/data/quality", "/data/import/1", "/meters",
+    pages = ["/report", "/history", "/anomalies", "/anomalies?status=all&severity=critical", "/data", "/data/quality", "/data/import/1", "/meters",
              "/admin", "/admin/users", "/admin/roles", "/admin/settings", "/admin/audit", "/admin/guide", "/admin/settings-reference",
              "/help", "/export/daily.csv", "/export/anomalies.csv", "/account", "/healthz"]
     for p in pages:
@@ -123,7 +123,7 @@ def test_bad_day_and_meter_params_are_handled(env):
 # A viewer can read dashboards but gets 403 'forbidden' on data, admin and every action; buttons for actions are not even drawn.
 def test_viewer_is_read_only(env):
     cl = as_user(env, "viewer")
-    assert cl.get("/").status_code == 200
+    assert cl.get("/report").status_code == 200
     assert cl.get("/anomalies").status_code == 200
     for p in ("/data", "/data/quality", "/meters", "/admin", "/admin/users", "/admin/roles", "/admin/settings", "/admin/audit", "/admin/backup"):
         assert cl.get(p).status_code == 403, p
@@ -218,11 +218,11 @@ def test_create_user_shows_password_once_and_forces_change(env):
     temp = m.group(1)
     cl = Client(app)
     assert cl.login("newperson", temp).status_code == 302
-    r = cl.get("/")                                                         # must change password first
+    r = cl.get("/report")                                                         # must change password first
     assert r.status_code == 302 and "/account" in r.headers["Location"]
     r = cl.post("/account", {"current": temp, "new": "a-much-better-pass-77", "confirm": "a-much-better-pass-77"})
     assert r.status_code == 302
-    assert cl.get("/").status_code == 200
+    assert cl.get("/report").status_code == 200
     assert "secretbox" not in admin.get("/admin/users").get_data(as_text=True)   # not shown again
 
 
@@ -230,11 +230,11 @@ def test_create_user_shows_password_once_and_forces_change(env):
 def test_disabled_user_loses_access_immediately(env):
     app, ctx, *_ = env
     admin, viewer = as_user(env, "admin"), as_user(env, "viewer")
-    assert viewer.get("/").status_code == 200
+    assert viewer.get("/report").status_code == 200
     conn = ctx.connect()
     uid = conn.execute("SELECT id FROM users WHERE username='viewer'").fetchone()["id"]
     admin.post(f"/admin/users/{uid}", {"action": "toggle"})
-    assert viewer.get("/").status_code == 302
+    assert viewer.get("/report").status_code == 302
     conn.close()
 
 
@@ -298,7 +298,7 @@ def test_exports_neutralise_spreadsheet_formulas(env):
 # Every page carries the strict Content-Security-Policy and related headers, and the HTML has no inline script or style.
 def test_security_headers_and_no_inline_script(env):
     cl = as_user(env, "viewer")
-    r = cl.get("/")
+    r = cl.get("/report")
     assert "frame-ancestors 'none'" in r.headers["Content-Security-Policy"] and r.headers["X-Content-Type-Options"] == "nosniff"
     html = r.get_data(as_text=True)
     assert "<script>" not in html and "style=" not in html                    # CSP-clean: no inline script or style

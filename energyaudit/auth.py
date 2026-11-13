@@ -35,7 +35,11 @@ PERMISSIONS: dict[str, tuple[str, str, str]] = {
     "data.view":           ("Data", "View imports and data quality", "See upload history, validation results and gaps."),
     "data.upload":         ("Data", "Upload meter files", "Upload smart-meter CSV files."),
     "meters.view":         ("Data", "View meters", "See the meter list."),
-    "meters.edit":         ("Data", "Edit meters", "Rename meters and choose which count towards the building total."),
+    "meters.edit":         ("Data", "Edit meters", "Rename meters, change their KPLC account, meter number and location, and choose which count towards the building total."),
+    "meters.add":          ("Data", "Add meters", "Register a new meter (with its KPLC account), one at a time or from a CSV list."),
+    "meters.remove":       ("Data", "Remove meters", "Delete a meter and everything stored for it: readings, bills and flags. Cannot be undone."),
+    "bills.view":          ("Data", "View KPLC bills", "See the Bills page: each meter's monthly KPLC bill, its cost, and bills that look wrong."),
+    "bills.upload":        ("Data", "Upload KPLC bills", "Upload KPLC bill files. They are checked, stored and added to the consolidated CSV."),
     "admin.settings":      ("Administration", "Change settings", "Edit thresholds and options in Admin > Settings."),
     "admin.users":         ("Administration", "Manage users", "Create, disable and reset users."),
     "admin.roles":         ("Administration", "Manage roles", "Edit what each role can do."),
@@ -51,7 +55,8 @@ DEFAULT_ROLES: dict[str, dict] = {
     "admin": {"label": "Administrator", "description": "Full control, including users, roles and settings.", "locked": 1, "perms": ALL},
     "analyst": {"label": "Facilities analyst", "description": "Uploads data, reviews and acknowledges anomalies, generates summaries.",
                 "locked": 0, "perms": ["dashboard.view", "summaries.view", "summaries.details", "summaries.generate", "anomalies.view",
-                                       "anomalies.acknowledge", "export.csv", "data.view", "data.upload", "meters.view", "meters.edit"]},
+                                       "anomalies.acknowledge", "export.csv", "data.view", "data.upload", "meters.view", "meters.edit", "meters.add",
+                                       "bills.view", "bills.upload"]},
     "viewer": {"label": "Viewer", "description": "Read-only: daily reports, summaries and anomalies.", "locked": 0,
                "perms": ["dashboard.view", "summaries.view", "anomalies.view", "export.csv"]},
 }
@@ -70,6 +75,16 @@ def seed_roles(conn: sqlite3.Connection, reset: bool = False) -> None:
             if not exists or reset or r["locked"]:
                 conn.execute("DELETE FROM role_permissions WHERE role=?", (name,))
                 conn.executemany("INSERT INTO role_permissions(role,permission) VALUES(?,?)", [(name, p) for p in r["perms"]])
+
+
+# When a database made by an older version is upgraded, the NEW keys are handed to the built-in roles that hold them by default,
+# so the analyst does not silently lose the new pages. Existing choices the administrator made are left alone: only keys the
+# role has never had are added (and only if the role's default includes them).
+def grant_new_defaults(conn: sqlite3.Connection, new_keys: list[str]) -> None:
+    with conn:
+        for name, r in DEFAULT_ROLES.items():
+            if conn.execute("SELECT 1 FROM roles WHERE name=?", (name,)).fetchone():
+                conn.executemany("INSERT OR IGNORE INTO role_permissions(role,permission) VALUES(?,?)", [(name, k) for k in new_keys if k in r["perms"]])
 
 
 # Which keys does this role hold right now? (Intersected with ALL so an old, removed permission name is ignored.)
