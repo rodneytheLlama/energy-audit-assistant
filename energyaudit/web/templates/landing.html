@@ -71,7 +71,7 @@
       </ol>
     </div>
   </div>
-  <p class="cta"><a class="btn primary big" href="{{ url_for('home') }}">Get started <span aria-hidden="true">→</span></a></p>
+  <p class="cta"><a class="btn primary big" href="{{ url_for('home') }}">Get started <span aria-hidden="true">→</span></a><a class="muted small" href="{{ url_for('welcome') }}">Try the modern front page</a></p>
 </section>
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='landing.js') }}"></script>{% endblock %}
