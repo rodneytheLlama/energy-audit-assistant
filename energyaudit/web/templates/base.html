@@ -1,4 +1,4 @@
-{# THE FRAME every other page sits inside (the building's walls): head with fonts and stylesheet, the top bar with navigation and theme button, flash messages, and the the content block slot where each page puts its own content. No inline scripts or styles are allowed here because the strict Content-Security-Policy would block them. #}
+{# THE FRAME every other page sits inside (the building's walls): head with stylesheet, the top bar with navigation and theme button, flash messages, and the the content block slot where each page puts its own content. No inline scripts or styles are allowed here because the strict Content-Security-Policy would block them. #}
 <!doctype html>
 <html lang="en">
 <head>
@@ -6,8 +6,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{{ title|default('Daily report') }}{% endblock %} · Energy Audit</title>
 <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
-<link rel="preload" href="{{ url_for('static', filename='fonts/cormorant-garamond-latin-500-normal.woff2') }}" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="{{ url_for('static', filename='fonts/cormorant-garamond-latin-500-normal.woff2') }}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
 <script src="{{ url_for('static', filename='theme.js') }}"></script>
 </head>
@@ -18,13 +16,14 @@
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <div class="wrap bar">
-    <a class="brand" href="{{ url_for('home') }}"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z" fill="currentColor"/></svg><span>Energy Audit</span></a>
+    <a class="brand" href="{{ url_for('landing') }}"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z" fill="currentColor"/></svg><span>Energy Audit</span></a>
     {% if user %}
     <nav aria-label="Main">
       {% if can('dashboard.view') %}{{ nav('home', 'Report', ['home','day_view']) }}{{ nav('history', 'History') }}{% endif %}
       {% if can('anomalies.view') %}{{ nav('anomalies', 'Anomalies') }}{% endif %}
+      {% if can('bills.view') %}{{ nav('bills_page', 'Bills', ['bills_page','bills_upload']) }}{% endif %}
       {% if can('data.view') %}{{ nav('data', 'Data', ['data','import_detail','quality','import_result']) }}{% endif %}
-      {% if can('meters.view') %}{{ nav('meters', 'Meters') }}{% endif %}
+      {% if can('meters.view') %}{{ nav('meters', 'Meters', ['meters','meter_remove']) }}{% endif %}
       {% if can('admin.system') or can('admin.users') or can('admin.roles') or can('admin.settings') or can('admin.audit') %}{{ nav('admin_home', 'Admin', ['admin_home','admin_users','admin_roles','admin_settings','admin_audit','admin_guide','settings_reference']) }}{% endif %}
     </nav>
     <div class="who">
@@ -34,6 +33,7 @@
       <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button class="linklike">Sign out</button></form>
     </div>
     {% endif %}
+    {% block corner %}{% endblock %}
   </div>
 </header>
 <main id="main" class="wrap">
@@ -44,5 +44,6 @@
 </main>
 <footer class="wrap foot"><span>{{ brand }} · {{ org }}</span><span>Figures are computed from uploaded meter files; summaries are checked against the database before they are shown.</span></footer>
 <script src="{{ url_for('static', filename='app.js') }}"></script>
+{% block scripts %}{% endblock %}
 </body>
 </html>

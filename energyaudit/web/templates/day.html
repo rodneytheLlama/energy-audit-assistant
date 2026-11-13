@@ -6,7 +6,6 @@
 {% set sm = (r.scopes|selectattr('scope','equalto', r.scope)|list)[0] %}
 <div class="dayhead">
   <div>
-    <span class="eyebrow">Daily report</span>
     <h1>{{ r.date|longdate }}</h1>
     <p class="muted">{{ brand }} · {{ 'Weekend or holiday' if r.day_type == 'weekend' else 'Weekday' }} · compared with {{ m.baseline_days_used }} similar day{{ '' if m.baseline_days_used == 1 else 's' }}</p>
   </div>
@@ -78,9 +77,13 @@
 
 <section aria-labelledby="prof-h">
   <h2 id="prof-h">Demand through the day</h2>
+  {% if r.scopes|length > 8 %}{# 100 meters would make 100 tabs, so a drop-down list is used instead #}
+  <form method="get" action="{{ url_for('day_view', day=r.day) }}#prof-h" class="filters"><label>Show <select name="meter" data-autosubmit>{% for sc in r.scopes %}<option value="{{ sc.scope }}"{% if sc.scope == r.scope %} selected{% endif %}>{{ sc.label }}</option>{% endfor %}</select></label> <button class="btn small">Show</button></form>
+  {% else %}
   <div class="tabs" role="tablist" aria-label="Choose what to chart">
     {% for sc in r.scopes %}<a href="{{ url_for('day_view', day=r.day, meter=sc.scope) }}#prof-h"{% if sc.scope == r.scope %} aria-current="true"{% endif %}>{{ sc.label }}</a>{% endfor %}
   </div>
+  {% endif %}
   <figure class="chartbox">{{ profile }}</figure>
 </section>
 

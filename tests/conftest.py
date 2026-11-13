@@ -24,7 +24,7 @@ from energyaudit.ingest import import_csv  # noqa: E402
 # settings by regular-expression replacement (e.g. set the time zone) without editing the real file.
 def make_project(tmp: Path, toml_patch: dict | None = None) -> Path:
     (tmp / "config").mkdir(parents=True, exist_ok=True)
-    text = (ROOT / "config" / "settings.toml").read_text()
+    text = (ROOT / "config" / "examples" / "science_building.toml").read_text()
     for pat, rep in (toml_patch or {}).items():
         text = re.sub(pat, rep, text, flags=re.M)
     cfg = tmp / "config" / "settings.toml"

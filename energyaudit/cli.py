@@ -11,7 +11,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import auth, reports, sampledata
+from . import auth, bills as billing, meterreg, reports, sampledata, sampledata_uon
 from .analysis import BUILDING, analyse_all, analyse_days, days_to_refresh
 from .db import Ctx, audit
 from .ingest import import_csv, rebuild_days
@@ -228,17 +228,133 @@ def cmd_check(a) -> int:
     return 0
 
 
-# demo: the quickest way to try the system. Manufactures pretend meter files, imports them, analyses them, writes
-# summaries for the latest days and (with --users) creates admin/analyst/viewer accounts with random passwords
-# that are printed once.
-def cmd_demo(a) -> int:
+# bills: work with KPLC bill files from the keyboard. 'import' checks and files them (then rewrites the consolidated CSV),
+# 'export' writes the consolidated CSV wherever you like, 'list' prints one month in the terminal.
+def cmd_bills(a) -> int:
     ctx = _ctx(a)
-    out = Path(a.out)
-    info = sampledata.generate(out, days=a.days)
-    print(f"Generated {len(info['files'])} sample files in {out}/ ({info['start']} to {info['end']}, {info['events']} injected faults).")
     conn = ctx.connect()
     s = ctx.settings(conn)
-    for f in info["files"]:
+    if a.action == "import":
+        if not a.files:
+            print("Give at least one bill file.")
+            return 1
+        rc = 0
+        for f in a.files:
+            p = Path(f)
+            if not p.exists():
+                print(f"{f}: file not found")
+                rc = 1
+                continue
+            rep = billing.import_bills(conn, s, p.read_bytes(), p.name, a.user, dry_run=a.dry_run, register_unknown=a.register_unknown)
+            tag = "CHECK" if a.dry_run else rep.status.upper()
+            print(f"[{tag}] {p.name}: {rep.rows_total} bills, {rep.rows_loaded} new, {rep.rows_replaced} replaced, {rep.rows_unchanged} unchanged, {rep.rows_rejected} rejected")
+            if rep.fatal:
+                print(f"    {rep.fatal}")
+                rc = 1 if rep.status != "duplicate_file" else rc
+            for i in rep.issues:
+                if i.severity != "info" or a.verbose:
+                    print(f"    - {i.severity:7} {i.kind} ×{i.count}  {i.detail}")
+            if rep.ok and not a.dry_run:
+                dest = s.path("paths.uploads")
+                dest.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(p, dest / f"{rep.import_id:05d}_{p.name}")
+                audit(conn, a.user, "bills_upload", p.name, {"cli": True, "import_id": rep.import_id})
+                conn.commit()
+        if not a.dry_run:
+            print(f"Consolidated CSV: {billing.export_consolidated(conn, s)}")
+        return rc
+    if a.action == "export":
+        text = billing.consolidated_csv(conn, s, a.date_from, a.date_to)
+        out = Path(a.out) if a.out else s.path("paths.exports") / "bills_consolidated.csv"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8", newline="")
+        print(f"Wrote {out} ({text.count(chr(10)) - 1} bills)")
+        return 0
+    months = billing.bill_months(conn)
+    month = a.month or (months[0] if months else None)
+    for r in billing.bill_rows(conn, s, month) if month else []:
+        flags = "; ".join(f[1] for f in r["flags"])
+        print(f"{r['meter_id']:8} {r['account_no']:10} {r['period_start']}..{r['period_end']} {r['units_kwh']:>10,.0f} kWh  KES {r['total_amount'] or 0:>12,.0f}  {flags}")
+    if not month:
+        print("No bills stored yet.")
+    return 0
+
+
+# meters: the meter register from the keyboard: list, add one, remove one (asks you to repeat with --yes), or add many from a CSV.
+def cmd_meters(a) -> int:
+    ctx = _ctx(a)
+    conn = ctx.connect()
+    s = ctx.settings(conn)
+    if a.action == "list":
+        for m in conn.execute("SELECT * FROM meters ORDER BY meter_id"):
+            print(f"{m['meter_id']:10} {m['kplc_account'] or '-':12} {m['meter_no'] or '-':14} {'total' if m['include_in_total'] else 'sub  '}  {m['label']}")
+        return 0
+    if a.action == "import":
+        if not a.target or not Path(a.target).exists():
+            print("Give the path of a meter list CSV (columns: meter_id, label, kplc_account, meter_no, location, include_in_total).")
+            return 1
+        n, errs = meterreg.import_meter_list(conn, s, Path(a.target).read_bytes())
+        audit(conn, a.user, "meters_imported", Path(a.target).name, {"added": n, "problems": len(errs), "cli": True})
+        conn.commit()
+        print(f"Added {n} meter(s).")
+        for e in errs:
+            print(f"  ! {e}")
+        return 0 if not errs else 1
+    if not a.target:
+        print("Give the meter ID.")
+        return 1
+    if a.action == "add":
+        errs = meterreg.add_meter(conn, s, a.target, a.label or a.target, a.account or "", a.meter_no or "", a.location or "", not a.sub_meter)
+        if errs:
+            print("\n".join(errs))
+            return 1
+        audit(conn, a.user, "meter_added", a.target, {"account": a.account, "cli": True})
+        conn.commit()
+        print(f"Added meter {a.target}.")
+        return 0
+    if a.action == "remove":
+        if conn.execute("SELECT 1 FROM meters WHERE meter_id=?", (a.target,)).fetchone() is None:
+            print("No such meter.")
+            return 1
+        fp = meterreg.footprint(conn, a.target)
+        print(f"{a.target}: {fp.readings:,} readings, {fp.bills} bills and {fp.flags} flags would be deleted.")
+        if not a.yes:
+            print("Nothing was removed. Repeat the command with --yes to remove it.")
+            return 1
+        days = meterreg.remove_meter(conn, s, a.target)
+        audit(conn, a.user, "meter_removed", a.target, {"readings": fp.readings, "bills": fp.bills, "cli": True})
+        conn.commit()
+        analyse_days(conn, s, days_to_refresh(conn, s, days))
+        print("Removed, and building totals re-measured.")
+    return 0
+
+
+# demo: the quickest way to try the system. Manufactures pretend files, imports them, analyses them, writes summaries for the
+# latest days and (with --users) creates admin/analyst/viewer accounts with random passwords that are printed once.
+# Two scenarios: 'uon' (default) = University of Nairobi Towers, 100 meters each with a KPLC account, KPLC-style bills plus
+# recent smart-meter readings; 'science' = the original three-meter building (used by the tests and the evaluation).
+def cmd_demo(a) -> int:
+    ctx = _ctx(a)
+    scenario = a.scenario
+    out = Path(a.out or ("sample_data/uon_towers" if scenario == "uon" else "sample_data/science_building"))
+    conn = ctx.connect()
+    s = ctx.settings(conn)
+    if scenario == "uon":
+        info = sampledata_uon.generate(out)
+        print(f"Generated {info['meters']} meters, {len(info['bill_files'])} months of KPLC bills and {len(info['meter_files'])} smart-meter files in {out}/.")
+        if conn.execute("SELECT COUNT(*) c FROM meters").fetchone()["c"] == 0:
+            n, errs = meterreg.import_meter_list(conn, s, (out / info["register"]).read_bytes())
+            print(f"  registered {n} meters, each with its KPLC account")
+        for f in info["bill_files"]:
+            rep = billing.import_bills(conn, s, (out / f).read_bytes(), f, "demo")
+            print(f"  imported bills {f}: {rep.rows_loaded} bills ({rep.status})")
+        print(f"  consolidated CSV: {billing.export_consolidated(conn, s)}")
+        files = info["meter_files"]
+    else:
+        info = sampledata.generate(out, days=a.days)
+        print(f"Generated {len(info['files'])} sample files in {out}/ ({info['start']} to {info['end']}, {info['events']} injected faults).")
+        files = info["files"]
+    for f in files:
         rep = import_csv(conn, s, (out / f).read_bytes(), f, "demo")
         print(f"  imported {f}: {rep.rows_loaded} readings ({rep.status})")
     done = analyse_all(conn, s)
@@ -313,8 +429,20 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("roles", help="list roles, or reset the built-in ones"); s.add_argument("action", choices=["list", "reset"], nargs="?", default="list"); s.set_defaults(fn=cmd_roles)
     s = sub.add_parser("rebuild", help="after a time-zone change: reassign days and re-analyse"); s.set_defaults(fn=cmd_rebuild)
     s = sub.add_parser("check", help="validate the settings file"); s.set_defaults(fn=cmd_check)
+    s = sub.add_parser("bills", help="KPLC bills: import files, export the consolidated CSV, or list a month")
+    s.add_argument("action", choices=["import", "export", "list"]); s.add_argument("files", nargs="*")
+    s.add_argument("--dry-run", action="store_true", help="check only; store nothing"); s.add_argument("--register-unknown", action="store_true", help="create a meter for any unknown account")
+    s.add_argument("--user", default="cli"); s.add_argument("-v", "--verbose", action="store_true")
+    s.add_argument("--out", help="export: where to write the CSV"); s.add_argument("--from", dest="date_from"); s.add_argument("--to", dest="date_to"); s.add_argument("--month", help="list: YYYY-MM")
+    s.set_defaults(fn=cmd_bills)
+    s = sub.add_parser("meters", help="the meter register: list, add, remove, or import a list")
+    s.add_argument("action", choices=["list", "add", "remove", "import"]); s.add_argument("target", nargs="?", help="meter ID (add/remove) or CSV path (import)")
+    s.add_argument("--label"); s.add_argument("--account", help="KPLC account number"); s.add_argument("--meter-no"); s.add_argument("--location")
+    s.add_argument("--sub-meter", action="store_true", help="add: does not count towards the building total"); s.add_argument("--yes", action="store_true", help="remove: confirm")
+    s.add_argument("--user", default="cli"); s.set_defaults(fn=cmd_meters)
     s = sub.add_parser("demo", help="generate sample data, import it and analyse it")
-    s.add_argument("--out", default="sample_data"); s.add_argument("--days", type=int, default=120); s.add_argument("--summaries", type=int, default=30)
+    s.add_argument("--scenario", choices=["uon", "science"], default="uon", help="uon = University of Nairobi Towers (default); science = the original three-meter building")
+    s.add_argument("--out", help="folder for the generated files"); s.add_argument("--days", type=int, default=120, help="science scenario only"); s.add_argument("--summaries", type=int, default=30)
     s.add_argument("--users", action="store_true", help="also create demo admin/analyst/viewer accounts"); s.add_argument("--ai", action="store_true", help="use the configured writer instead of the template")
     s.set_defaults(fn=cmd_demo)
     s = sub.add_parser("docs", help="regenerate docs/SETTINGS.md from the code"); s.add_argument("--out", default=str(ROOT / "docs" / "SETTINGS.md")); s.set_defaults(fn=cmd_docs)
