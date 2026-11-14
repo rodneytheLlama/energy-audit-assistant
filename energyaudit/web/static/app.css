@@ -127,7 +127,7 @@ td input:not([type=checkbox]), td select { margin: 0; min-width: 130px; }
 @media print { .top, .foot, .daynav, .gen, .ackform, .tabs { display: none !important; } body { background: #fff; } }
 @media (prefers-reduced-motion: no-preference) { .btn { transition: border-color .12s, filter .12s; } }
 
-/* ---------- Front page (landing.html): header credit, hero, animated block diagram ---------- */
+/* ---------- Front page (welcome.html): header credit, hero, animated block diagram ---------- */
 .credit { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; font-size: .72rem; letter-spacing: .06em; line-height: 1.35; color: var(--ink2); padding: 6px 0; }
 .credit strong { color: var(--ink); font-size: .8rem; }
 .hero { padding: 18px 0 8px; } .hero .lede { max-width: 70ch; }

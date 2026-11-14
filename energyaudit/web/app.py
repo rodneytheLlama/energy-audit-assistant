@@ -265,12 +265,6 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
     # 'Get started' button. It shows no data from the database (it is public), only the building and organisation names.
     @app.get("/")
     def landing():
-        return render_template("landing.html")
-
-    # SECOND FRONT PAGE ("modern"): the same story in a dark, scrolling design. Also public. '/' stays the classic page; to make this
-    # one the default, change the '/' route to render "welcome.html".
-    @app.get("/welcome")
-    def welcome():
         return render_template("welcome.html")
 
     # The daily report for the newest day with data. Anyone with 'dashboard.view'. (The 'Get started' button leads here;

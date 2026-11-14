@@ -1,5 +1,5 @@
 <!doctype html>
-{# PAGE: the second ("modern") front page. Public, no database data. Same colours as the rest of the site (tokens from app.css, light and dark). A hero with a drawing load curve, the animated block diagram of the data flow with a caption for each stage (landing.js drives it), a proof strip for the number check, and a closing Get-started band. Without JavaScript the captions are a numbered list and every arrow animates. #}
+{# PAGE: the front page. Public, no database data. Same colours as the rest of the site (tokens from app.css, light and dark). A hero with a drawing load curve, the animated block diagram of the data flow with a caption for each stage (landing.js drives it), a proof strip for the number check, and a closing Get-started band. Without JavaScript the captions are a numbered list and every arrow animates. #}
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -13,7 +13,7 @@
 <body class="wl">
 <a class="skip" href="#flow">Skip to the workflow</a>
 <header class="w-top"><div class="w-bar">
-  <a class="brand" href="{{ url_for('welcome') }}"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z" fill="currentColor"/></svg><span>Energy Audit</span></a>
+  <a class="brand" href="{{ url_for('landing') }}"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z" fill="currentColor"/></svg><span>Energy Audit</span></a>
   <aside class="w-credit" aria-label="Author and course"><strong>RODNEY BOSSA</strong><span>FACULTY OF ENGINEERING</span><span>FEE 6101 SOFTWARE ENGINEERING</span></aside>
 </div></header>
 
@@ -111,7 +111,6 @@
 <section class="w-end">
   <h2>Ready when you are.</h2>
   <p class="w-cta"><a class="w-btn big" href="{{ url_for('home') }}">Get started <span aria-hidden="true">→</span></a></p>
-  <p class="fine"><a href="{{ url_for('landing') }}">Classic front page</a></p>
 </section>
 <script src="{{ url_for('static', filename='landing.js') }}"></script>
 </body>
