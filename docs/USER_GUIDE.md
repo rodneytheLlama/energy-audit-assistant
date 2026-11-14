@@ -14,8 +14,11 @@ The **Report** page opens on the latest day with data. Use **Previous**, **Next*
 
 From top to bottom it shows:
 
-- **The summary.** A short plain-English account of the day. It carries a *Verified against the database* stamp when every number in it was checked against the stored figures. If the stamp is missing, treat the text with caution and rely on the figures below.
+- **The summary.** A short plain-English account of the day. When the building has enough meters and bills are loaded it also names the largest consumer of the day and sums up the latest KPLC bills. It carries a *Verified against the database* stamp when every number in it was checked against the stored figures. If the stamp is missing, treat the text with caution and rely on the figures below.
 - **Key figures.** Energy used (kWh), peak demand (kW) and when it happened, the typical level for this kind of day, load factor, overnight baseload and data coverage. All of them are computed from the meter readings, never typed in by hand.
+- **Where the energy went.** The five meters that used the most that day, with their share of the building total and how they compare with their own typical day. Click a meter ID to see that meter's chart. Shown only for buildings with at least five meters.
+- **KPLC bills.** The newest billing month on file added up: number of bills, energy billed, amount in KES, how many bills were flagged and why, and how many readings KPLC estimated. Shown to people who may view bills.
+- **This meter.** When a single meter is chosen in the chart list, this replaces the two sections above with that meter's location, KPLC account and meter number (for people who may view meters), and its latest bill against its own history.
 - **The day's profile.** A chart of demand through the day against the typical profile. Hover over a point to read its value.
 - **Flags.** Anything unusual, with a severity and a suggested thing to check.
 

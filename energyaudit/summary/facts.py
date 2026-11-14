@@ -13,7 +13,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import date
 
-from .. import fmt
+from .. import fmt, insight
 from ..analysis import BUILDING
 from ..settings import Settings
 
@@ -83,6 +83,16 @@ def build_facts(conn: sqlite3.Connection, settings: Settings, day: str) -> dict 
                              JOIN meters m ON m.meter_id=d.scope WHERE d.day=? ORDER BY d.scope""", (day,)):
         meters.append({"meter": m["label"], "counts_towards_total": bool(m["include_in_total"]),
                        "total_kwh": _r(m["total_kwh"]), "peak_kw": _r(m["peak_kw"]), "coverage_pct": _r(m["coverage_pct"])})
+    # ---- Step 3b: building context: the biggest meters of the day, and the newest KPLC bills added up ----
+    # Both are optional: a building with few meters, or no bills loaded, simply has an empty list / None here and the writer
+    # says nothing about them. Figures are whole kWh / whole KES for bills, one decimal for meter energy and share.
+    top_meters = [{"meter_id": l["meter_id"], "meter": l["label"], "total_kwh": l["total_kwh"], "total_kwh_text": fmt.num(l["total_kwh"], 1),
+                   "share_pct": l["share_pct"], "share_text": fmt.num(l["share_pct"], 1)}
+                  for l in insight.meter_leaders(conn, day, n=insight.LEADERS_SUMMARY)]
+    ov = insight.billing_overview(conn, settings, show=0)
+    billing = None if ov is None else {
+        "bills": ov["bills"], "meters": ov["meters"], "units_kwh": ov["units_kwh"], "units_text": fmt.num(ov["units_kwh"], 0),
+        "amount_kes": ov["amount_kes"], "amount_text": fmt.num(ov["amount_kes"], 0), "flagged": ov["flagged"], "estimated": ov["estimated"]}
     # ---- Step 4: data-quality counts and the overall status ----
     gaps = conn.execute("SELECT COUNT(*) n, COALESCE(SUM(intervals),0) s FROM data_gaps WHERE day=?", (day,)).fetchone()
     counts = {"critical": sum(a["severity"] == "critical" for a in anomalies), "warning": sum(a["severity"] == "warning" for a in anomalies)}
@@ -94,7 +104,7 @@ def build_facts(conn: sqlite3.Connection, settings: Settings, day: str) -> dict 
         "day": day, "date_text": fmt.long_date(d), "building": settings["building.name"], "day_type": row["day_type"],
         "status": status, "peak_time": row["peak_time_local"], "baseline_days_used": row["baseline_days_used"],
         "has_baseline": row["baseline_kwh"] is not None,
-        "figures": figures, "anomalies": anomalies, "meters": meters,
+        "figures": figures, "anomalies": anomalies, "meters": meters, "top_meters": top_meters, "billing": billing,
         "counts": {"critical": counts["critical"], "warning": counts["warning"], "anomalies": len(anomalies),
                    "gap_periods": gaps["n"], "missing_intervals": gaps["s"],
                    "intervals_present": row["intervals_present"], "intervals_expected": row["intervals_expected"]},

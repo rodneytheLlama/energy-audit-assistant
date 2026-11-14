@@ -68,8 +68,13 @@ Rules are deliberately simple and explainable. They are not a trained model; the
 
 The "Verified against the database" stamp on each summary is that check, made visible.
 
+### Meter and bill figures in the summary
+
+The overview may add one sentence naming the day's largest meter (kWh and share of the building total) and one sentence totalling the newest KPLC bills (meters covered, whole kWh billed, whole KES, bills flagged). `insight.py` answers both questions for the report page, the fact sheet and the verifier alike, so the three cannot disagree; the verifier still recomputes them from the tables at check time. Their figures join the permitted numbers (shares as percentages, billed energy as kWh). Meter names and IDs such as "Chiller / AHU plant 3" or "UT-070" contain digits that are labels, so whole stored names are blanked before numbers are looked for; a name the writer alters ("plant 44") is not blanked and its digits fail. Account numbers are never given to the writer. Below five meters, or with no bills, neither sentence is written.
+
 ### What the guard does not do
 
+- A bill total can be quoted correctly yet be unrelated to the day being reported: bills are monthly, and the sentence says only "the latest bills on file".
 - It checks numbers, not meaning. "Probably caused by the chiller" passes if it has no numbers.
 - A real figure in the wrong place can pass inside a sentence that legitimately mentions both values. It is caught when the cue word and the unit make the role clear.
 - It cannot judge whether a summary is useful or well written; that is what the reader study is for.
