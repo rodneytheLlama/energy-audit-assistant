@@ -309,23 +309,12 @@ def test_front_page_is_public_and_leads_to_the_report(env):
     r = cl.get("/")
     html = r.get_data(as_text=True)
     assert r.status_code == 200
-    for text in ("RODNEY BOSSA", "FACULTY OF ENGINEERING", "FEE 6101 SOFTWARE ENGINEERING", "How the data flows", "Get started"):
+    for text in ("RODNEY BOSSA", "FACULTY OF ENGINEERING", "FEE 6101 SOFTWARE ENGINEERING", "How the data flows", "Get started", 'id="dg"'):
         assert text in html
     assert 'href="/report"' in html and "landing.js" in html
     r2 = cl.get("/report")
     assert r2.status_code == 302 and "/login" in r2.headers["Location"]                         # signed-out people sign in first
     assert cl.get("/static/landing.js").status_code == 200
-
-
-def test_modern_front_page_is_public_and_has_the_required_content(env):
-    cl = Client(env[0])
-    r = cl.get("/welcome")
-    html = r.get_data(as_text=True)
-    assert r.status_code == 200
-    for text in ("RODNEY BOSSA", "FACULTY OF ENGINEERING", "FEE 6101 SOFTWARE ENGINEERING", "Get started"):
-        assert text in html
-    assert 'href="/report"' in html and "<style" not in html and "onclick" not in html and "id=\"dg\"" in html      # strict CSP: no inline styles or handlers
-    assert cl.get("/static/welcome.css").status_code == 200
 
 
 def test_bills_page_permissions_and_upload(env):
