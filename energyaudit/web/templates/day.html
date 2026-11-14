@@ -75,6 +75,61 @@
   </table></div>
 </section>
 
+{% if r.card %}{% set c = r.card %}
+<section aria-labelledby="card-h">
+  <h2 id="card-h">This meter</h2>
+  <dl class="facts">
+    <div><dt>Meter</dt><dd>{{ c.meter.meter_id }}</dd></div>
+    {% if c.meter.location %}<div><dt>Location</dt><dd>{{ c.meter.location }}</dd></div>{% endif %}
+    {% if can('meters.view') %}{% if c.meter.kplc_account %}<div><dt>KPLC account</dt><dd class="num">{{ c.meter.kplc_account }}</dd></div>{% endif %}
+    {% if c.meter.meter_no %}<div><dt>Meter no.</dt><dd class="num">{{ c.meter.meter_no }}</dd></div>{% endif %}{% endif %}
+    <div><dt>Counts towards total</dt><dd>{{ 'Yes' if c.meter.include_in_total else 'No (sub-meter)' }}</dd></div>
+  </dl>
+  {% if c.bill and can('bills.view') %}{% set b = c.bill %}
+  <p class="muted small">Latest KPLC bill, {{ b.period_start|shortdate }} – {{ b.period_end|shortdate }}</p>
+  <dl class="facts">
+    <div><dt>Energy billed</dt><dd class="num">{{ b.units_kwh|num(0) }} kWh</dd></div>
+    <div><dt>Per day</dt><dd class="num">{{ b.kwh_per_day|num(1) }} kWh</dd></div>
+    <div><dt>Amount</dt><dd class="num">{% if b.total_amount %}KES {{ b.total_amount|num(0) }}{% else %}–{% endif %}</dd></div>
+    <div><dt>Against its own history</dt><dd class="num">{{ ('%+.0f%%' % b.vs_history_pct) if b.vs_history_pct is not none else '–' }}</dd></div>
+  </dl>
+  {% for sev, text in b.flags %}<p class="flash{{ ' warn' if sev == 'warning' else '' }}">{{ text }}</p>{% endfor %}
+  <p class="small"><a href="{{ url_for('bills_page', meter=c.meter.meter_id) }}">All bills for this meter</a></p>
+  {% endif %}
+</section>
+{% elif r.leaders %}
+<section aria-labelledby="lead-h">
+  <h2 id="lead-h">Where the energy went</h2>
+  <p class="muted small">{{ r.meter_counts.reporting }} of {{ r.meter_counts.registered }} meters sent readings. The {{ r.leaders|length }} largest, as a share of the building total:</p>
+  <div class="table-wrap"><table class="compact"><thead><tr><th>Meter</th><th>Name</th><th class="r">Energy kWh</th><th class="r">Share of building</th><th class="r">Peak kW</th><th class="r">Against typical</th></tr></thead><tbody>
+  {% for l in r.leaders %}<tr>
+    <td><a href="{{ url_for('day_view', day=r.day, meter=l.meter_id) }}#prof-h">{{ l.meter_id }}</a></td><td>{{ l.label }}</td>
+    <td class="r num">{{ l.total_kwh|kwh }}</td><td class="r num">{{ l.share_pct|pct }}%</td><td class="r num">{{ l.peak_kw|kw if l.peak_kw is not none else '–' }}</td>
+    <td class="r num diff">{% if l.vs_baseline_pct is not none %}{{ l.vs_baseline_pct|signed }}%{% else %}–{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endif %}
+
+{% if r.billing and can('bills.view') and not r.card %}{% set bl = r.billing %}
+<section aria-labelledby="bill-h">
+  <h2 id="bill-h">KPLC bills <span class="muted small">newest billing month on file: {{ bl.month }}</span></h2>
+  <dl class="facts">
+    <div><dt>Bills</dt><dd class="num">{{ bl.bills }}</dd></div>
+    <div><dt>Energy billed</dt><dd class="num">{{ bl.units_kwh|num(0) }} kWh</dd></div>
+    <div><dt>Amount</dt><dd class="num">KES {{ bl.amount_kes|num(0) }}</dd></div>
+    <div><dt>Flagged</dt><dd class="num">{{ bl.flagged }}</dd></div>
+    <div><dt>Estimated readings</dt><dd class="num">{{ bl.estimated }}</dd></div>
+  </dl>
+  {% if bl.flagged_bills %}
+  <div class="table-wrap"><table class="compact"><thead><tr><th>Meter</th><th>Name</th><th class="r">Units kWh</th><th>Why it was flagged</th></tr></thead><tbody>
+  {% for b in bl.flagged_bills %}<tr class="warn"><td><a href="{{ url_for('bills_page', month=bl.month, meter=b.meter_id) }}">{{ b.meter_id }}</a></td><td>{{ b.meter_label }}</td><td class="r num">{{ b.units_kwh|num(0) }}</td>
+    <td>{% for sev, text in b.flags %}{% if sev == 'warning' %}<span class="pill warning">{{ text }}</span> {% endif %}{% endfor %}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<p class="muted">No bill was flagged this month.</p>{% endif %}
+  <p class="small"><a href="{{ url_for('bills_page', month=bl.month) }}">All {{ bl.bills }} bills</a></p>
+</section>
+{% endif %}
+
 <section aria-labelledby="prof-h">
   <h2 id="prof-h">Demand through the day</h2>
   {% if r.scopes|length > 8 %}{# 100 meters would make 100 tabs, so a drop-down list is used instead #}

@@ -27,6 +27,7 @@ import re
 import sqlite3
 from dataclasses import dataclass, field
 
+from .. import insight
 from ..analysis import BUILDING
 from ..settings import Settings
 from .facts import FIGURES
@@ -172,6 +173,18 @@ def load_permitted(conn: sqlite3.Connection, settings: Settings, day: str) -> di
     _add(base, len(anomalies), n_crit, n_warn, settings["analysis.baseline_days"], settings["analysis.min_baseline_days"],
          settings["data.min_coverage_pct"], settings["data.interval_minutes"])
     _add(cat["pct"], settings["data.min_coverage_pct"])
+    # Building context (insight.py): the biggest meters of the day with their share of the building total, how many meters are
+    # registered / reporting, and the newest KPLC bills added up in whole kWh and whole KES. These are the only extra figures a
+    # sentence about meters or bills may quote; anything else is rejected like any other invented number.
+    for l in insight.meter_leaders(conn, day, n=insight.LEADERS_SHOWN):
+        _add(base, l["total_kwh"], l["share_pct"])
+        _add(cat["pct"], l["share_pct"])
+    mc = insight.meter_counts(conn, day)
+    _add(base, mc["registered"], mc["reporting"], insight.LEADERS_SUMMARY, insight.LEADERS_SHOWN)
+    ov = insight.billing_overview(conn, settings, show=0)
+    if ov:
+        _add(base, ov["bills"], ov["meters"], ov["units_kwh"], ov["amount_kes"], ov["flagged"], ov["estimated"])
+        _add(cat["kwh"], ov["units_kwh"])
     # the anomaly-level numbers are not global: a note may quote only its own flag (plus the building figures above)
     return {"base": base, "typ": typ, "cat": cat, "cat_typ": cat_typ, "times": times, "anomalies": anomalies, "row": dict(row), "gaps": dict(gaps),
             "meters": len(meter_rows), "meter_rows": [dict(r) for r in meter_rows]}
@@ -191,6 +204,26 @@ def _supported(value: float, decimals: int, bag: set[float]) -> bool:
     if decimals == 0:
         return any(float(a).is_integer() and a == v for a in bag)
     return any(round(a, decimals) == round(v, decimals) for a in bag)
+
+
+# Meter names and IDs ("Level 03 East - Offices", "UT-005") contain digits that are labels, not measurements. They are stored in the
+# meter register, so a text may use them exactly as written; they are blanked out before the numbers are looked for. A name
+# the writer abbreviates or changes ("Level 3 East") is no longer blanked, so its digits are checked like any other number and fail.
+def meter_names(conn: sqlite3.Connection) -> list[str]:
+    names: set[str] = set()
+    for r in conn.execute("SELECT meter_id, label FROM meters"):
+        names.add(r["meter_id"])
+        if r["label"]:
+            names.add(r["label"])
+    return sorted((n for n in names if n), key=len, reverse=True)
+
+
+# Only WHOLE names are blanked: "plant 4" inside "plant 44" is not the stored name "plant 4", so the extra digit stays visible.
+def blank_names(text: str, names: list[str]) -> str:
+    for n in names:
+        if any(ch.isdigit() for ch in n) and n in text:
+            text = re.sub(r"(?<![\w.,-])" + re.escape(n) + r"(?![\w.,]*\d)(?!\w)", "meter", text)
+    return text
 
 
 # ---- Step 4: find every numeric expression in a piece of text ----
@@ -316,11 +349,12 @@ def verify_summary(conn: sqlite3.Connection, settings: Settings, day: str, summa
                           f"so it must be '{want}'.")
 
     # ---- prose fields -----------------------------------------------------
+    names = meter_names(conn)
     texts = {"headline": summary["headline"], "overview": summary["overview"], "data_quality": summary["data_quality"]}
     for i, a in enumerate(summary["actions"]):
         texts[f"actions[{i}]"] = a
     for name, t in texts.items():
-        v.numbers.extend(check_text(t, name, day, p["base"], p["times"], p["typ"], p["cat"], p["cat_typ"]))
+        v.numbers.extend(check_text(blank_names(t, names), name, day, p["base"], p["times"], p["typ"], p["cat"], p["cat_typ"]))
 
     # key_figures are the one place a writer gives a number as data rather than prose: each value must equal the database
     # value at the display precision for that figure.
@@ -352,7 +386,7 @@ def verify_summary(conn: sqlite3.Connection, settings: Settings, day: str, summa
             v.problems.append(f"flag #{aid} is described more than once.")
         covered.add(aid)
         # a note may quote the building figures and the numbers/times of the flag it is about, nothing else
-        v.numbers.extend(check_text(n["note"], f"anomaly_notes[{i}] (flag #{aid})", day,
+        v.numbers.extend(check_text(blank_names(n["note"], names), f"anomaly_notes[{i}] (flag #{aid})", day,
                                     p["base"] | info["nums"], p["peak_time_set"] | info["times"], p["typ"] | info["typ"],
                                     {c: p["cat"][c] | info["cat"][c] for c in p["cat"]}, {c: p["cat_typ"][c] | info["cat_typ"][c] for c in p["cat"]}))
     missing = [aid for aid, a in p["anomalies"].items() if a["severity"] == "critical" and aid not in covered]

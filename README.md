@@ -12,6 +12,7 @@ Built for **University of Nairobi Towers**: 100 meters, each with its own Kenya 
 - **Summarises** each day in plain English with structured JSON output. An independent checker compares every number with the database. A failing draft is retried, then replaced by a template summary; unverified text is never published.
 - **Reads KPLC bills.** Bill files are matched to meters by account number, checked (units per day against the meter's own history, estimated readings, reading arithmetic, comparison with the smart meter) and written to one consolidated CSV (`bills_consolidated.csv`).
 - **Add and remove meters in the app** (Meters page), singly or from a CSV list. Removal shows what will be lost and asks you to type the meter ID.
+- **Report and summary show the building context:** the largest meters of the day, the newest KPLC bills added up, and each meter's account and latest bill. The summary's new figures go through the same database check.
 - **Front page** with an animated block diagram of how the data flows; the button there opens the daily report.
 - **Web app with roles.** The administrator controls users, roles, permissions and settings. The user side has fewer privileges, editable by the administrator at any time.
 

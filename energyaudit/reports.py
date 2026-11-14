@@ -10,6 +10,7 @@ import io
 import sqlite3
 from datetime import date, datetime, timedelta
 
+from . import insight
 from .analysis import BUILDING, Analyzer
 from .settings import Settings
 from .summary.engine import latest_summary
@@ -91,7 +92,11 @@ def day_report(conn: sqlite3.Connection, s: Settings, day: str, scope: str = BUI
             "scopes": [dict(r, label=("Building total" if r["scope"] == BUILDING else meters.get(r["scope"], {}).get("label", r["scope"]))) for r in scopes],
             "scope": scope, "scope_label": "Building total" if scope == BUILDING else meters[scope]["label"],
             "anomalies": anomalies, "gaps": gaps, "points": points, "typical": typical, "bands": bands,
-            "start": start, "end": end, "prev": prev_day, "next": next_day, "summary": latest_summary(conn, day, verified_only=True)}
+            "start": start, "end": end, "prev": prev_day, "next": next_day, "summary": latest_summary(conn, day, verified_only=True),
+            # Context added with the KPLC work: the biggest meters of the day, the newest bills added up, and (when one meter
+            # is chosen) that meter's register entry and latest bill. See insight.py.
+            "leaders": insight.meter_leaders(conn, day), "meter_counts": insight.meter_counts(conn, day),
+            "billing": insight.billing_overview(conn, s), "card": None if scope == BUILDING else insight.meter_card(conn, s, scope)}
 
 
 # CSV export of daily_metrics: one row per day per scope, rounded to 1 decimal for readability. The LEFT JOIN

@@ -90,6 +90,19 @@ class TemplateProvider:
         nb, bb = _fig(f, "night_baseload_kw"), _fig(f, "baseline_baseload_kw")
         if nb:
             parts.append(f"Overnight demand averaged {nb['text']} kW" + (f" (typically {bb['text']} kW)." if bb else "."))
+        # Building context, when there is any (see insight.py): the largest meter of the day, then the newest KPLC bills. Each is one
+        # sentence built only from fact-sheet text; both are left out if they would push the overview past its length limit.
+        extra = []
+        if f.get("top_meters"):
+            t1 = f["top_meters"][0]
+            extra.append(f"The largest consumer was {t1['meter']} ({t1['meter_id']}), using {t1['total_kwh_text']} kWh, {t1['share_text']}% of the building total.")
+        bl = f.get("billing")
+        if bl:
+            fl = f"{bl['flagged']} flagged for review" if bl["flagged"] else "none flagged for review"
+            extra.append(f"The latest KPLC bills on file cover {bl['meters']} meters: {bl['units_text']} kWh billed, KES {bl['amount_text']}, {fl}.")
+        for s in extra:
+            if len(" ".join(parts + [s])) <= 700:
+                parts.append(s)
         figs = [{"key": k, "value": f["figures"][k]["value"]} for k in
                 ("total_kwh", "baseline_kwh", "peak_kw", "baseline_peak_kw", "night_baseload_kw", "coverage_pct") if k in f["figures"]]
         notes = [{"anomaly_id": a["id"], "note": a["message"]} for a in f["anomalies"] if a["severity"] == "critical" or c["anomalies"] <= 6]
@@ -128,7 +141,8 @@ Rules that cannot be relaxed:
 3. Copy `status` exactly. Describe every critical flag by its id in anomaly_notes (warnings are optional). Use only ids that exist.
 4. `vs_baseline_pct` and `delta_kwh` are magnitudes; their `direction` field says above or below typical. Respect it.
 5. Describe data quality honestly: mention gaps when counts.missing_intervals > 0 or coverage is below 100%.
-6. Plain, calm English for a busy facilities manager. No jargon, no speculation about causes beyond what a flag says; actions should be suggestions to check, not diagnoses.
+6. The fact sheet may also contain `top_meters` (the largest meters of the day) and `billing` (the newest KPLC bills added up). You may add at most one short sentence about each to the overview, only when it helps. Copy meter names and IDs exactly as written and use the `*_text` values for numbers; never shorten or reformat a meter name. Do not mention account numbers or any bill figure that is not in `billing`.
+7. Plain, calm English for a busy facilities manager. No jargon, no speculation about causes beyond what a flag says; actions should be suggestions to check, not diagnoses.
 """
 
 
