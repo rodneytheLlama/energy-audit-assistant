@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% from "_m.html" import csrf with context %}{% block title %}Data{% endblock %}{% block content %}
+{# PAGE: Data > Uploads. Upload smart-meter CSVs (or just 'check' them without saving) and see past imports. #}
+<h1>Data</h1>
+<nav class="tabs" aria-label="Data pages"><a href="{{ url_for('data') }}" aria-current="true">Uploads</a><a href="{{ url_for('quality') }}">Data quality</a></nav>
+<p class="muted">{% if span.n %}{{ span.n|num(0) }} readings from {{ span.a|shortdate }} to {{ span.b|shortdate }}.{% else %}No readings stored yet.{% endif %}</p>
+{% if can('data.upload') %}
+<section class="panel" aria-labelledby="up-h"><h2 id="up-h">Upload smart-meter files</h2>
+  <form method="post" action="{{ url_for('upload') }}" enctype="multipart/form-data" class="stack">{{ csrf() }}
+    <label>CSV files<input type="file" name="files" accept=".csv,text/csv,.txt" multiple required></label>
+    <p class="hint">Needs columns <code>{{ S['csv.col_timestamp'] }}</code>, <code>{{ S['csv.col_meter'] }}</code>, <code>{{ S['csv.col_value'] }}</code>{% if S['csv.col_unit'] %} and optionally <code>{{ S['csv.col_unit'] }}</code>{% endif %}. Up to {{ S['csv.max_upload_mb'] }} MB per file. Sending the same file twice changes nothing.</p>
+    <label class="check"><input type="checkbox" name="dry" value="1"> Check only: show what would happen without saving</label>
+    <button class="btn primary">Upload</button>
+  </form>
+</section>{% endif %}
+<h2>Recent uploads</h2>
+{% if not imports %}<p class="muted">Nothing uploaded yet.</p>{% else %}
+<div class="table-wrap"><table><thead><tr><th>#</th><th>File</th><th>When</th><th>By</th><th class="r">Rows</th><th class="r">Stored</th><th class="r">Rejected</th><th>Result</th></tr></thead><tbody>
+{% for i in imports %}<tr><td class="num">{{ i.id }}</td><td><a href="{{ url_for('import_detail', iid=i.id) }}">{{ i.filename }}</a></td><td>{{ i.uploaded_at|stamp }}</td><td>{{ i.uploaded_by }}</td>
+<td class="r num">{{ i.rows_total|num(0) }}</td><td class="r num">{{ (i.rows_loaded + i.rows_replaced)|num(0) }}</td><td class="r num">{{ i.rows_rejected|num(0) }}</td>
+<td>{{ {'ok':'Clean','warnings':'Loaded with notes','failed':'Not loaded'}.get(i.status, i.status) }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% endblock %}

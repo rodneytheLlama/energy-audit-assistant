@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% block title %}Data quality{% endblock %}{% block content %}
+{# PAGE: Data > Quality: days with too few readings and the gaps found, so nobody trusts a number built on missing data. #}
+<h1>Data quality</h1>
+<nav class="tabs" aria-label="Data pages"><a href="{{ url_for('data') }}">Uploads</a><a href="{{ url_for('quality') }}" aria-current="true">Data quality</a></nav>
+<h2>Days with incomplete data</h2><p class="muted small">Days below {{ thr|num(0) }}% of expected readings are not used as a “typical day” for comparisons.</p>
+{% if not low %}<p class="muted">Every meter-day meets the coverage target.</p>{% else %}
+<div class="table-wrap"><table class="compact"><thead><tr><th>Day</th><th>Meter</th><th class="r">Received</th><th class="r">Readings</th></tr></thead><tbody>
+{% for x in low %}<tr><td><a href="{{ url_for('day_view', day=x.day) }}">{{ x.day|shortdate }}</a></td><td>{{ x.label }}</td><td class="r num">{{ x.coverage_pct|pct }}%</td><td class="r num">{{ x.intervals_present }} / {{ x.intervals_expected }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+<h2>Gaps</h2>
+{% if not gaps %}<p class="muted">No gaps recorded.</p>{% else %}
+<div class="table-wrap"><table class="compact"><thead><tr><th>Day</th><th>Meter</th><th class="r">Missing intervals</th></tr></thead><tbody>
+{% for x in gaps %}<tr><td><a href="{{ url_for('day_view', day=x.day) }}">{{ x.day|shortdate }}</a></td><td>{{ x.label }}</td><td class="r num">{{ x.intervals }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+<h2>Problems found in uploaded files</h2>
+{% if not kinds %}<p class="muted">None.</p>{% else %}
+<div class="table-wrap"><table class="compact"><thead><tr><th>Check</th><th>Level</th><th class="r">Occurrences</th><th class="r">Files</th></tr></thead><tbody>
+{% for k in kinds %}<tr><td>{{ k.kind|replace('_',' ') }}</td><td>{{ {'error':'Rejected rows','warning':'Warning','info':'Note'}[k.severity] }}</td><td class="r num">{{ k.n|num(0) }}</td><td class="r num">{{ k.files }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% endblock %}

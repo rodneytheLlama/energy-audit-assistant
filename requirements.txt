@@ -1,0 +1,6 @@
+Flask>=3.0,<4
+# Time-zone database. Windows has none of its own, and the building uses Africa/Nairobi.
+tzdata
+pytest>=8
+# Optional, production web server (used automatically when installed):
+# waitress>=3
