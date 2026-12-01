@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block title %}Sign in{% endblock %}
+{# PAGE: the sign-in form (with its CSRF token). After repeated failures the account is locked for a while. #}
+{% block content %}
+<section class="login">
+  <h1>Sign in</h1>
+  <p class="lede">Daily energy reports for {{ brand }}.</p>
+  {% if error %}<p class="flash warn" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" class="stack">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <label>Username<input name="username" autocomplete="username" required autofocus></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn primary">Sign in</button>
+  </form>
+  <p class="muted small">Forgotten your password? Ask an administrator to reset it.</p>
+</section>
+{% endblock %}

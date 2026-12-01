@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% from "_m.html" import pill, csrf, rule_title with context %}{% block title %}Anomalies{% endblock %}{% block content %}
+{# PAGE: the list of flags (smoke-alarm alerts) with filters; analysts can mark each as reviewed with a note. #}
+<h1>Anomalies</h1>
+<form method="get" class="filters">
+  <label>Show<select name="status"><option value="open"{% if status == 'open' %} selected{% endif %}>Not yet reviewed</option><option value="acknowledged"{% if status == 'acknowledged' %} selected{% endif %}>Reviewed</option><option value="all"{% if status == 'all' %} selected{% endif %}>All</option></select></label>
+  <label>Severity<select name="severity"><option value="all">All</option><option value="critical"{% if sev == 'critical' %} selected{% endif %}>Critical</option><option value="warning"{% if sev == 'warning' %} selected{% endif %}>Warning</option></select></label>
+  <label>From<input type="date" name="from" value="{{ lo }}"></label><label>To<input type="date" name="to" value="{{ hi }}"></label>
+  <button class="btn">Apply</button>{% if can('export.csv') %}<a class="btn" href="{{ url_for('export_anomalies', **{'from': lo, 'to': hi}) }}">Download CSV</a>{% endif %}
+</form>
+{% if not rows %}<p class="muted">Nothing matches these filters.</p>{% else %}
+<ul class="flaglist">{% for a in rows %}
+<li class="flag {{ a.severity }}"><div class="flag-head">{{ pill(a.severity) }}<strong>{{ rule_title(a.rule) }}</strong><span class="muted">· {{ a.scope_label }} · <a href="{{ url_for('day_view', day=a.day) }}">{{ a.day|shortdate }}</a>{% if not a.all_day %} · {{ a.start_local }}–{{ a.end_local }}{% endif %}</span></div>
+  <p>{{ a.message }}</p>
+  {% if a.status == 'acknowledged' %}<p class="muted small">Reviewed by {{ a.ack_by }} on {{ a.ack_at|stamp }}{% if a.ack_note %}: “{{ a.ack_note }}”{% endif %}</p>{% endif %}
+  {% if can('anomalies.acknowledge') %}<form method="post" action="{{ url_for('ack', aid=a.id) }}" class="inline ackform">{{ csrf() }}<input type="hidden" name="back" value="{{ request.full_path.rstrip('?') }}">
+    {% if a.status == 'open' %}<input name="note" placeholder="Add a note (optional)" maxlength="400" aria-label="Note"><button class="btn small">Mark as reviewed</button>{% else %}<input type="hidden" name="action" value="reopen"><button class="btn small">Reopen</button>{% endif %}</form>{% endif %}
+</li>{% endfor %}</ul>{% endif %}
+{% endblock %}

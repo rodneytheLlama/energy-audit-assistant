@@ -1,0 +1,30 @@
+{% extends "base.html" %}{% from "_m.html" import csrf with context %}{% block title %}System{% endblock %}{% block content %}
+{# PAGE: Administration > System. Counts of what is stored, plus backup and maintenance buttons (each a form with a CSRF token). #}
+<h1>Administration</h1>{% include "_admin_nav.html" %}
+<dl class="facts">
+  <div><dt>Readings stored</dt><dd class="num">{{ st.readings|num(0) }}</dd></div>
+  <div><dt>Date range</dt><dd>{% if st.span.a %}{{ st.span.a|shortdate }} – {{ st.span.b|shortdate }}{% else %}–{% endif %}</dd></div>
+  <div><dt>Meters</dt><dd class="num">{{ st.meters }}</dd></div>
+  <div><dt>Uploads</dt><dd class="num">{{ st.imports }}</dd></div>
+  <div><dt>Active users</dt><dd class="num">{{ st.users }}</dd></div>
+  <div><dt>Flags not yet reviewed</dt><dd class="num">{{ st.open }}</dd></div>
+  <div><dt>Database size</dt><dd class="num">{{ st.db_mb }} MB</dd></div>
+</dl>
+<section class="panel"><h2>Summary writer</h2>
+  <p>Currently using <strong>{{ 'Claude' if provider == 'claude' else 'the built-in template' }}</strong>
+  {% if provider == 'claude' %}(model {{ S['summary.model'] }}){% endif %}.
+  The API key is read from the server's <code>ANTHROPIC_API_KEY</code> environment variable: <strong>{{ 'found' if key_set else 'not set' }}</strong>. It is never shown or stored here.</p>
+  <p class="muted">Summaries that failed verification and were never published: {{ st.unverified }} · replaced by the template after failing: {{ st.fallbacks }}.</p>
+  {% if recent %}<div class="table-wrap"><table class="compact"><thead><tr><th>When</th><th>Day</th><th>Writer</th><th class="r">Attempts</th><th class="r">Figures</th><th class="r">Unsupported</th><th>Outcome</th></tr></thead><tbody>
+  {% for x in recent %}<tr><td>{{ x.created_at|stamp }}</td><td>{{ x.day|shortdate }}</td><td>{{ x.provider }}{% if x.mode == 'raw' %} (unchecked){% endif %}</td><td class="r num">{{ x.attempts }}</td><td class="r num">{{ x.n_numbers }}</td><td class="r num">{{ x.n_unsupported }}</td>
+  <td>{{ 'Published' if x.verified else 'Not published' }}{% if x.fallback_used %} · template fallback{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+</section>
+<section class="panel"><h2>Maintenance</h2>
+  <div class="actions-row">
+    <form method="post" action="{{ url_for('reanalyse') }}" class="inline">{{ csrf() }}<button class="btn">Re-run analysis for every day</button></form>
+    <a class="btn" href="{{ url_for('backup') }}">Download a database backup</a>
+    <a class="btn" href="{{ url_for('settings_reference') }}">Settings reference</a>
+  </div>
+  <p class="hint">Re-run the analysis after changing thresholds, meters or the time zone. Settings file: <code>{{ cfg }}</code> · {{ overrides }} value{{ '' if overrides == 1 else 's' }} overridden in the console · database: <code>{{ db }}</code></p>
+</section>
+{% endblock %}

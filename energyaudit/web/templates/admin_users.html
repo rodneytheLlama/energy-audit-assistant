@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% from "_m.html" import csrf with context %}{% block title %}Users{% endblock %}{% block content %}
+{# PAGE: manage users. A newly created user's temporary password is displayed ONCE in the highlighted box and never shown again. #}
+<h1>Administration</h1>{% include "_admin_nav.html" %}
+{% if creds %}<section class="panel secret" role="alert"><h2>Temporary password for {{ creds.username }}</h2>
+  <p class="secretbox"><code>{{ creds.password }}</code></p>
+  <p>Give this to {{ creds.username }} now. It is shown once and they must replace it when they first sign in.</p></section>{% endif %}
+<h2>People</h2>
+<div class="table-wrap"><table><thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Last sign-in</th><th>Status</th><th></th></tr></thead><tbody>
+{% for u in users %}<tr>
+<td class="num">{{ u.username }}</td>
+<td><input form="uf{{ u.id }}" name="display" value="{{ u.display_name }}" maxlength="80" aria-label="Name"></td>
+<td><select form="uf{{ u.id }}" name="role" aria-label="Role">{% for r in roles %}<option value="{{ r.name }}"{% if r.name == u.role %} selected{% endif %}>{{ r.label }}</option>{% endfor %}</select></td>
+<td>{{ u.last_login|stamp }}</td>
+<td>{% if not u.active %}Disabled{% elif u.locked_until %}Locked{% elif u.must_change %}Must set password{% else %}Active{% endif %}</td>
+<td class="rowbtns"><form id="uf{{ u.id }}" method="post" action="{{ url_for('user_edit', uid=u.id) }}" class="inline">{{ csrf() }}<input type="hidden" name="action" value="save"><button class="btn small">Save</button></form>
+ <form method="post" action="{{ url_for('user_edit', uid=u.id) }}" class="inline">{{ csrf() }}<input type="hidden" name="action" value="reset"><button class="btn small">Reset password</button></form>
+ {% if u.locked_until %}<form method="post" action="{{ url_for('user_edit', uid=u.id) }}" class="inline">{{ csrf() }}<input type="hidden" name="action" value="unlock"><button class="btn small">Unlock</button></form>{% endif %}
+ <form method="post" action="{{ url_for('user_edit', uid=u.id) }}" class="inline">{{ csrf() }}<input type="hidden" name="action" value="toggle"><button class="btn small">{{ 'Disable' if u.active else 'Enable' }}</button></form></td></tr>{% endfor %}</tbody></table></div>
+<section class="panel"><h2>Add a person</h2>
+<form method="post" action="{{ url_for('user_create') }}" class="filters">{{ csrf() }}
+<label>Username<input name="username" required pattern="[a-z0-9][a-z0-9._-]{1,38}" placeholder="e.g. a.khan"></label>
+<label>Display name<input name="display" maxlength="80" placeholder="Amira Khan"></label>
+<label>Role<select name="role">{% for r in roles %}<option value="{{ r.name }}"{% if r.name == 'viewer' %} selected{% endif %}>{{ r.label }}</option>{% endfor %}</select></label>
+<button class="btn primary">Create</button></form>
+<p class="hint">A temporary password is generated and shown once.</p></section>
+{% endblock %}

@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block title %}No data yet{% endblock %}{% block content %}
+{# PAGE: shown before any data exists, with a pointer to the upload page for people allowed to upload. #}
+<section class="narrow"><h1>No meter data yet</h1>
+<p class="lede">Upload a smart-meter CSV file and the first daily report will appear here.</p>
+{% if can('data.upload') %}<p><a class="btn primary" href="{{ url_for('data') }}">Upload a file</a></p>{% else %}<p class="muted">Ask a facilities analyst or administrator to upload the first file.</p>{% endif %}</section>
+{% endblock %}
