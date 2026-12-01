@@ -1,0 +1,119 @@
+# =============================================================================
+#  Energy Audit Assistant - deployment settings
+#  Edit this file, then restart the application.  Every key is documented in
+#  docs/SETTINGS.md.  Thresholds marked "editable in the admin console" can also be
+#  changed from Admin > Settings without touching this file (those changes are
+#  stored in the database and win over this file).
+# =============================================================================
+
+# BUILDING: names shown in the app's header and reports, and the time zone used for 'local' days, times and clock-change days.
+[building]
+organisation = "University of Nairobi"
+name         = "University of Nairobi Towers"      # or "University of Nairobi American Wing"
+timezone     = "Africa/Nairobi"              # East Africa Time (UTC+3). After changing it run: python -m energyaudit rebuild
+
+# DATA RULES (the inspector's checklist): the meters' reading interval, whether timestamps mark the start or end of an interval,
+# the unit assumed when the CSV has none, the largest believable power, how to treat negatives and duplicates, how to handle
+# a reading that conflicts with stored data, and the minimum share of expected readings a day needs to be trusted (min_coverage_pct).
+[data]
+interval_minutes = 30                        # reading interval of the smart-meter files (bills are monthly and need no interval)
+timestamp_marks  = "start"                   # does the CSV timestamp mark the interval "start" or "end"?
+default_unit     = "kW"                      # used when the CSV has no unit column
+max_plausible_kw = 10000
+allow_negative   = false
+duplicate_policy = "keep_first"
+on_db_conflict   = "replace"
+snap_tolerance_seconds = 60
+min_coverage_pct = 90
+
+# CSV LAYOUT: if the supplier's file uses different column names, date format, separator or decimal mark, say so here. max_upload_mb caps file size.
+[csv]
+# Map the supplier's column names here if they differ.
+col_timestamp = "timestamp"
+col_meter     = "meter_id"
+col_value     = "value"
+col_unit      = "unit"
+timestamp_format = ""                        # empty = ISO 8601; or e.g. "%d/%m/%Y %H:%M"
+delimiter     = "auto"
+decimal       = "."
+max_upload_mb = 20
+
+# ENERGY MATHS: how many past same-type days make the 'typical' baseline (and the minimum needed), which weekdays are weekend, a list of
+# holidays treated like weekends, and the hours counted as 'night' for the baseload figure.
+[bills]
+# How KPLC bill files are read (see docs/USER_GUIDE.md, "KPLC bills"). Bills are compared with the same meter's own earlier bills.
+dayfirst        = true                       # Kenyan bills write 03/04/2026 as 3 April
+high_pct        = 30                         # flag a bill this % above the meter's usual units per day
+low_pct         = 40                         # flag a bill this % below
+min_history     = 3                          # earlier bills needed before a bill can be compared
+reconcile_pct   = 5                          # flag when a bill differs from the smart meter by more than this %
+reconcile_min_coverage_pct = 98              # ... but only when the smart-meter readings cover this much of the billing period
+
+[analysis]
+baseline_days     = 28
+min_baseline_days = 5
+weekend_days      = "5,6"                    # 0 = Monday ... 6 = Sunday
+holidays          = ""                       # e.g. "2026-12-25, 2026-12-28"
+night_start       = "00:00"
+night_end         = "05:00"
+
+# SMOKE-ALARM RULES. Most numbers are MULTIPLES of the typical value: daily_high_warn = 1.25 means 'warn when a day uses 25% more than
+# typical'; the _critical value is the louder alarm. 'daily_low' = unusually low use. 'peak_' = highest demand. 'spike_' = short jumps
+# (needs at least spike_min_excess_kw extra for spike_min_intervals readings in a row). 'baseload_' = night-time floor. 'flatline_' =
+# a meter stuck on one value. Most of these can also be changed in Admin > Settings.
+[anomaly]
+daily_high_warn      = 1.25
+daily_high_critical  = 1.50
+daily_low_warn       = 0.60
+daily_low_critical   = 0.30
+peak_high_warn       = 1.20
+peak_high_critical   = 1.40
+peak_kw_limit        = 0                     # 0 = off.  Set to your supply capacity / tariff threshold.
+spike_warn           = 2.0
+spike_critical       = 3.0
+spike_min_excess_kw  = 15
+spike_min_intervals  = 2
+baseload_warn        = 1.30
+baseload_critical    = 1.60
+flatline_intervals   = 8
+flatline_ignore_below_kw = 0.5
+
+# AI SUMMARY: which writer to use (auto = Claude if a key exists, else the template), the model name, how many tries the verifier allows,
+# whether to fall back to the template, automatic writing for new days, and optional style notes.
+[summary]
+provider = "auto"                            # auto | claude | template | simulated
+model    = "claude-sonnet-5-5"
+max_attempts = 3
+fallback_to_template = true
+auto_generate = true
+auto_generate_max_days = 3
+style_notes = ""
+# The API key is NEVER stored here. Set the environment variable ANTHROPIC_API_KEY.
+
+# WEBSITE: address and port, sign-in session length, whether cookies need HTTPS, lock-out rule (attempts / minutes) and minimum password length.
+[web]
+host = "127.0.0.1"
+port = 8080
+session_hours = 8
+secure_cookies = false                       # set true when served over HTTPS
+lockout_attempts = 5
+lockout_minutes = 10
+min_password_length = 10
+
+# WHERE FILES LIVE: the SQLite database ('pantry') and the folder that keeps uploaded CSVs.
+[paths]
+database = "instance/audit.db"
+uploads  = "instance/uploads"
+exports  = "instance/exports"                # bills_consolidated.csv is written here
+
+# ---- Meters ------------------------------------------------------------------
+# The building has about 100 meters and EACH HAS ITS OWN KPLC ACCOUNT, so they are independent supply points (none sits
+# inside another), and all of them count towards the building total. Meters are added and removed in the web app
+# (Meters page), or in bulk from a CSV; nothing needs to be listed here.
+# Optional: pre-describe a meter so it gets a friendly name the first time it appears in a file, e.g.
+#   [meters.UT-001]
+#   label = "Level 01 East - Offices"
+#   kplc_account = "90000101"
+#   meter_no = "4123456789"
+[meters]
+default_include = true

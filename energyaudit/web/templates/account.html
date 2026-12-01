@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block title %}Your account{% endblock %}{% block content %}
+{# PAGE: change your own password. When 'forced' is true (temporary password) the page explains you must pick a new one before going anywhere else. #}
+<section class="narrow">
+  <h1>{{ 'Choose a new password' if forced else 'Your account' }}</h1>
+  {% if forced %}<p class="lede">You are using a temporary password. Choose your own to continue.</p>
+  {% else %}<p class="lede">Signed in as <strong>{{ user['username'] }}</strong> · {{ role }}</p>{% endif %}
+  {% if errors %}<ul class="flash warn" role="alert">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  <form method="post" class="stack">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <label>Current password<input type="password" name="current" autocomplete="current-password" required></label>
+    <label>New password<input type="password" name="new" autocomplete="new-password" required minlength="{{ S['web.min_password_length'] }}"><span class="hint">At least {{ S['web.min_password_length'] }} characters.</span></label>
+    <label>Repeat new password<input type="password" name="confirm" autocomplete="new-password" required></label>
+    <button class="btn primary">Change password</button>
+  </form>
+</section>
+{% endblock %}

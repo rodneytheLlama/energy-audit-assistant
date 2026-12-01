@@ -1,0 +1,208 @@
+{
+  "building": "University of Nairobi Towers",
+  "end_day": "2026-11-12",
+  "window_start": "2026-09-14",
+  "events": [
+    {
+      "layer": "readings",
+      "day": "2026-10-07",
+      "kind": "night_baseload",
+      "meters": [
+        "UT-068"
+      ],
+      "start": "00:00",
+      "end": "06:00",
+      "held_out": false,
+      "note": "chiller left running overnight"
+    },
+    {
+      "layer": "readings",
+      "day": "2026-10-06",
+      "kind": "spike",
+      "meters": [
+        "UT-063"
+      ],
+      "start": "10:00",
+      "end": "12:00",
+      "held_out": false,
+      "note": "lift drive fault"
+    },
+    {
+      "layer": "readings",
+      "day": "2026-10-09",
+      "kind": "flatline",
+      "meters": [
+        "UT-010"
+      ],
+      "start": "13:00",
+      "end": "18:00",
+      "held_out": false,
+      "note": "meter reports a constant 6.25 kW"
+    },
+    {
+      "layer": "readings",
+      "day": "2026-09-28",
+      "kind": "gap",
+      "meters": [
+        "UT-041"
+      ],
+      "start": "10:00",
+      "end": "14:00",
+      "held_out": false,
+      "note": "data logger offline"
+    },
+    {
+      "layer": "readings",
+      "day": "2026-10-15",
+      "kind": "night_baseload",
+      "meters": [
+        "UT-068"
+      ],
+      "start": "00:00",
+      "end": "06:00",
+      "held_out": true,
+      "note": "chiller left running overnight"
+    },
+    {
+      "layer": "readings",
+      "day": "2026-10-20",
+      "kind": "spike",
+      "meters": [
+        "UT-063"
+      ],
+      "start": "10:00",
+      "end": "12:00",
+      "held_out": true,
+      "note": "lift drive fault"
+    },
+    {
+      "layer": "readings",
+      "day": "2026-11-03",
+      "kind": "flatline",
+      "meters": [
+        "UT-006"
+      ],
+      "start": "13:00",
+      "end": "18:00",
+      "held_out": true,
+      "note": "meter reports a constant 6.25 kW"
+    },
+    {
+      "layer": "readings",
+      "day": "2026-10-29",
+      "kind": "gap",
+      "meters": [
+        "UT-039"
+      ],
+      "start": "10:00",
+      "end": "14:00",
+      "held_out": true,
+      "note": "data logger offline"
+    },
+    {
+      "layer": "bills",
+      "meter": "UT-004",
+      "account": "90000104",
+      "month": "2026-10",
+      "kind": "estimated"
+    },
+    {
+      "layer": "bills",
+      "meter": "UT-009",
+      "account": "90000109",
+      "month": "2026-09",
+      "kind": "readings_mismatch"
+    },
+    {
+      "layer": "bills",
+      "meter": "UT-013",
+      "account": "90000113",
+      "month": "2026-10",
+      "kind": "estimated"
+    },
+    {
+      "layer": "bills",
+      "meter": "UT-015",
+      "account": "90000115",
+      "month": "2026-11",
+      "kind": "bill_vs_smart_meter"
+    },
+    {
+      "layer": "bills",
+      "meter": "UT-017",
+      "account": "90000117",
+      "month": "2026-04",
+      "kind": "meter_rollover"
+    },
+    {
+      "layer": "bills",
+      "meter": "UT-022",
+      "account": "90000122",
+      "month": "2026-10",
+      "kind": "high_bill"
+    },
+    {
+      "layer": "bills",
+      "meter": "UT-031",
+      "account": "90000131",
+      "month": "2026-10",
+      "kind": "low_bill"
+    },
+    {
+      "layer": "bills",
+      "meter": "UT-043",
+      "account": "90000143",
+      "month": "2026-10",
+      "kind": "estimated"
+    },
+    {
+      "layer": "bills",
+      "meter": "UT-046",
+      "account": "90000146",
+      "month": "2026-10",
+      "kind": "readings_mismatch"
+    },
+    {
+      "layer": "bills",
+      "meter": "UT-048",
+      "account": "90000148",
+      "month": "2026-11",
+      "kind": "bill_vs_smart_meter"
+    },
+    {
+      "layer": "bills",
+      "meter": "UT-052",
+      "account": "90000152",
+      "month": "2026-10",
+      "kind": "high_bill"
+    },
+    {
+      "layer": "bills",
+      "meter": "UT-055",
+      "account": "90000155",
+      "month": "2026-11",
+      "kind": "bill_vs_smart_meter"
+    },
+    {
+      "layer": "bills",
+      "meter": "UT-071",
+      "account": "90000171",
+      "month": "2026-10",
+      "kind": "high_bill"
+    },
+    {
+      "layer": "bills",
+      "meter": "UT-087",
+      "account": "90000187",
+      "month": "2026-10",
+      "kind": "estimated"
+    },
+    {
+      "layer": "bills",
+      "meter": "UT-091",
+      "account": "90000191",
+      "month": "2026-10",
+      "kind": "estimated"
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+/* Modern front page. Uses the site's own colour tokens (app.css) so it matches every other page in light and dark. No inline styles (strict CSP). */
+html { scroll-behavior: smooth; }
+.wl { background: var(--bg); }
+.w-wrap { max-width: 1100px; margin: 0 auto; padding: 0 20px; position: relative; }
+.eyebrow { text-transform: uppercase; letter-spacing: .14em; font-size: .75rem; color: var(--brand); margin: 0 0 12px; font-weight: 700; }
+.sub { color: var(--ink2); font-size: 1.1rem; max-width: 62ch; margin: 14px 0 0; }
+.fine { color: var(--muted); font-size: .85rem; margin: 12px 0 0; }
+
+/* top bar */
+.w-top { background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+.w-bar { max-width: 1100px; margin: 0 auto; padding: 8px 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.w-credit { display: flex; flex-direction: column; align-items: flex-end; font-size: .68rem; letter-spacing: .06em; line-height: 1.35; color: var(--ink2); }
+.w-credit strong { color: var(--ink); font-size: .78rem; letter-spacing: .08em; }
+
+/* hero */
+.w-hero { position: relative; overflow: hidden; padding: 84px 0 150px; background: radial-gradient(900px 380px at 12% 0%, var(--tint-note), transparent 70%), linear-gradient(180deg, var(--surface), var(--bg)); border-bottom: 1px solid var(--line); }
+.w-hero h1 { font-size: clamp(2.2rem, 5.4vw, 4rem); line-height: 1.08; max-width: 16ch; color: var(--ink); margin: 0; }
+.w-hero h1 em { font-style: italic; color: var(--brand); }
+.w-cta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 28px 0 0; }
+.w-btn { display: inline-flex; gap: 10px; align-items: center; padding: 13px 26px; border-radius: 999px; background: var(--brand); color: var(--brand-ink); font-weight: 600; text-decoration: none; box-shadow: 0 10px 28px -12px var(--brand); transition: transform .25s ease, box-shadow .25s ease, filter .25s; }
+.w-btn:hover { transform: translateY(-2px); filter: brightness(1.1); box-shadow: 0 16px 34px -12px var(--brand); } .w-btn.big { padding: 16px 34px; font-size: 1.1rem; }
+.w-ghost { padding: 12px 22px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); text-decoration: none; color: var(--ink2); transition: border-color .25s, color .25s; } .w-ghost:hover { border-color: var(--brand); color: var(--ink); }
+.w-curve { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 150px; }
+.w-curve .fill { fill: var(--series); opacity: 0; animation: wfade 1.2s 1.4s forwards; --o: .12; }
+.w-curve .line { fill: none; stroke: var(--series); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: wdraw 2.2s .3s cubic-bezier(.65,0,.35,1) forwards; }
+.w-curve .dot { fill: var(--warning); opacity: 0; animation: wfade .4s 2.3s forwards; }
+.w-curve .ring { fill: none; stroke: var(--warning); stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center; animation: wpulse 2.4s 2.4s ease-out infinite; }
+@keyframes wdraw { to { stroke-dashoffset: 0; } } @keyframes wfade { to { opacity: .14; } }
+.w-curve .dot { animation-name: wfade1; } @keyframes wfade1 { to { opacity: 1; } }
+@keyframes wpulse { 0% { transform: scale(.4); opacity: .9; } 100% { transform: scale(2.4); opacity: 0; } }
+.w-hero-in > * { opacity: 0; transform: translateY(14px); animation: wrise .8s cubic-bezier(.2,.7,.2,1) forwards; }
+.w-hero-in > :nth-child(1) { animation-delay: .05s; } .w-hero-in > :nth-child(2) { animation-delay: .15s; } .w-hero-in > :nth-child(3) { animation-delay: .3s; } .w-hero-in > :nth-child(4) { animation-delay: .45s; } .w-hero-in > :nth-child(5) { animation-delay: .55s; }
+@keyframes wrise { to { opacity: 1; transform: none; } }
+
+/* the block diagram, restyled a step up from the classic page */
+.w-flow { padding: 72px 0 40px; }
+.w-flow h2 { font-size: clamp(1.7rem, 3.6vw, 2.5rem); margin: 0; }
+.w-flow .flowgrid { margin-top: 28px; gap: 18px; }
+.w-flow .diagram { border-radius: 20px; padding: 18px 18px 14px; box-shadow: 0 24px 50px -30px rgba(23,64,94,.45); background: linear-gradient(180deg, var(--surface), var(--tint-note)); }
+.w-flow .diagram .node rect { rx: 14; ry: 14; filter: drop-shadow(0 4px 8px rgba(23,64,94,.10)); }
+.w-flow .diagram .node.active rect { stroke-width: 2.5; filter: drop-shadow(0 8px 16px rgba(42,120,214,.35)); }
+.w-flow .diagram .wire { stroke-width: 2.5; stroke-dasharray: 5 5; }
+.w-flow .diagram .packet { filter: drop-shadow(0 0 4px var(--series)); }
+.w-flow .story { border-radius: 16px; border-left-width: 5px; box-shadow: 0 14px 34px -26px rgba(23,64,94,.5); min-height: 8.5rem; }
+.w-flow .ctl { margin-top: 12px; }
+
+/* proof */
+.w-proof { padding: 56px 0 24px; } .w-proof h2 { font-size: clamp(1.5rem, 3vw, 2.1rem); max-width: 26ch; margin: 0; }
+.quote { font: italic 1.4rem/1.5 var(--serif); margin: 26px 0 20px; max-width: 32em; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 20px 24px; }
+mark { background: var(--tint-warning); color: var(--warning-ink); font-style: normal; font-weight: 700; padding: 0 5px; border-radius: 5px; }
+.checks { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px; }
+.checks li { display: flex; gap: 10px; align-items: baseline; padding: 8px 16px; border: 1px solid var(--good); border-radius: 999px; background: var(--tint-good); font-size: .92rem; }
+.checks b { color: var(--ink); font-weight: 600; } .checks b::before { content: "✓ "; color: var(--good); } .checks span { font-variant-numeric: tabular-nums; }
+
+/* end */
+.w-end { text-align: center; padding: 70px 20px 100px; } .w-end h2 { font-size: clamp(1.9rem, 4.5vw, 3rem); margin: 0; } .w-end .w-cta { justify-content: center; }
+
+@media (max-width: 640px) { .w-credit { font-size: .58rem; } .w-hero { padding-top: 56px; } .quote { font-size: 1.1rem; padding: 16px; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .w-hero-in > *, .w-curve .dot { opacity: 1; transform: none; animation: none; } .w-curve .fill { opacity: .14; animation: none; } .w-curve .line { stroke-dashoffset: 0; animation: none; } .w-curve .ring { animation: none; } .w-btn { transition: none; } }

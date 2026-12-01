@@ -1,0 +1,190 @@
+{
+  "held_out_days": [
+    "2026-09-11",
+    "2026-09-12",
+    "2026-09-13",
+    "2026-09-14",
+    "2026-09-15",
+    "2026-09-16",
+    "2026-09-17",
+    "2026-09-18",
+    "2026-09-19",
+    "2026-09-20",
+    "2026-09-21",
+    "2026-09-22",
+    "2026-09-23",
+    "2026-09-24",
+    "2026-09-25",
+    "2026-09-26",
+    "2026-09-27",
+    "2026-09-28",
+    "2026-09-29",
+    "2026-09-30",
+    "2026-10-01",
+    "2026-10-02",
+    "2026-10-03",
+    "2026-10-04",
+    "2026-10-05",
+    "2026-10-06",
+    "2026-10-07",
+    "2026-10-08",
+    "2026-10-09",
+    "2026-10-10"
+  ],
+  "period": [
+    "2026-09-11",
+    "2026-10-10"
+  ],
+  "conditions": {
+    "template (control)": {
+      "kind": "real",
+      "raw": {
+        "summaries": 30,
+        "figures": 560,
+        "unsupported_figures": 0,
+        "figure_rate_pct": 0.0,
+        "summaries_with_unsupported_figure": 0,
+        "summaries_failing_any_check": 0,
+        "published": 30,
+        "published_with_unsupported_figure": 0,
+        "mean_attempts": 1.0,
+        "fallback_to_template": 0
+      }
+    },
+    "SIMULATED writer, error rate 0.2": {
+      "kind": "simulated",
+      "seeds": 5,
+      "raw": {
+        "summaries": 150,
+        "figures": 1624,
+        "unsupported_figures": 80,
+        "summaries_with_unsupported_figure": 49,
+        "summaries_failing_any_check": 71,
+        "published": 79,
+        "published_with_unsupported_figure": 0,
+        "fallback_to_template": 0,
+        "figure_rate_pct": 4.93,
+        "mean_attempts": 1.0
+      },
+      "guarded": {
+        "summaries": 150,
+        "figures": 1600,
+        "unsupported_figures": 0,
+        "summaries_with_unsupported_figure": 0,
+        "summaries_failing_any_check": 0,
+        "published": 150,
+        "published_with_unsupported_figure": 0,
+        "fallback_to_template": 3,
+        "figure_rate_pct": 0.0,
+        "mean_attempts": 1.56
+      }
+    },
+    "SIMULATED writer, error rate 0.35": {
+      "kind": "simulated",
+      "seeds": 5,
+      "raw": {
+        "summaries": 150,
+        "figures": 1637,
+        "unsupported_figures": 117,
+        "summaries_with_unsupported_figure": 66,
+        "summaries_failing_any_check": 92,
+        "published": 58,
+        "published_with_unsupported_figure": 0,
+        "fallback_to_template": 0,
+        "figure_rate_pct": 7.15,
+        "mean_attempts": 1.0
+      },
+      "guarded": {
+        "summaries": 150,
+        "figures": 1608,
+        "unsupported_figures": 0,
+        "summaries_with_unsupported_figure": 0,
+        "summaries_failing_any_check": 0,
+        "published": 150,
+        "published_with_unsupported_figure": 0,
+        "fallback_to_template": 4,
+        "figure_rate_pct": 0.0,
+        "mean_attempts": 1.74
+      }
+    },
+    "SIMULATED writer, error rate 0.6": {
+      "kind": "simulated",
+      "seeds": 5,
+      "raw": {
+        "summaries": 150,
+        "figures": 1635,
+        "unsupported_figures": 206,
+        "summaries_with_unsupported_figure": 102,
+        "summaries_failing_any_check": 121,
+        "published": 29,
+        "published_with_unsupported_figure": 0,
+        "fallback_to_template": 0,
+        "figure_rate_pct": 12.6,
+        "mean_attempts": 1.0
+      },
+      "guarded": {
+        "summaries": 150,
+        "figures": 1635,
+        "unsupported_figures": 0,
+        "summaries_with_unsupported_figure": 0,
+        "summaries_failing_any_check": 0,
+        "published": 150,
+        "published_with_unsupported_figure": 0,
+        "fallback_to_template": 7,
+        "figure_rate_pct": 0.0,
+        "mean_attempts": 2.03
+      }
+    },
+    "Claude": {
+      "kind": "not run",
+      "note": "no API key / --claude not given: the real-model figure has NOT been measured"
+    }
+  },
+  "per_slip_detection (SIMULATED slips, one kind at a time)": {
+    "drift": {
+      "applicable_days": 30,
+      "caught": 30,
+      "detection_pct": 100.0
+    },
+    "derived": {
+      "applicable_days": 30,
+      "caught": 30,
+      "detection_pct": 100.0
+    },
+    "invented": {
+      "applicable_days": 30,
+      "caught": 30,
+      "detection_pct": 100.0
+    },
+    "swap": {
+      "applicable_days": 30,
+      "caught": 30,
+      "detection_pct": 100.0
+    },
+    "wrong_status": {
+      "applicable_days": 30,
+      "caught": 30,
+      "detection_pct": 100.0
+    },
+    "skip_critical": {
+      "applicable_days": 3,
+      "caught": 3,
+      "detection_pct": 100.0
+    },
+    "ghost_flag": {
+      "applicable_days": 30,
+      "caught": 30,
+      "detection_pct": 100.0
+    },
+    "false_complete": {
+      "applicable_days": 1,
+      "caught": 1,
+      "detection_pct": 100.0
+    },
+    "direction": {
+      "applicable_days": 30,
+      "caught": 30,
+      "detection_pct": 100.0
+    }
+  }
+}
