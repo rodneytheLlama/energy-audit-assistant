@@ -63,11 +63,10 @@ python -m pytest -q
 - The guard checks numbers, not explanations. See `docs/DESIGN.md`.
 - All sample data is synthetic, including KPLC account numbers, meter numbers and tariff rates. KPLC does not publish a CSV bill format: the headings accepted are inferred from its printed bill and are matched by meaning. Real bills usually arrive as PDF or portal statements and must first be exported or transcribed to CSV (`sample_data/uon_towers/kplc_bills_messy_example.csv` shows the tolerance).
 - The hallucination evaluation still runs on the small science-building dataset (`config/examples/science_building.toml`).
-
 ## Project layout
 
 ```
-├── Start-Energy-Audit-For-Windows-users.bat  = double-click launcher (Windows)
+├── Start-Energy-Audit.bat  = double-click launcher (Windows)
 ├── README.md
 ├── requirements.txt        = shopping list of add-on tools (Flask, pytest)
 ├── config/                 = system settings and modifications
