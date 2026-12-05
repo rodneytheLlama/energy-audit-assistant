@@ -260,3 +260,60 @@ def test_gauge_arc_never_uses_the_large_arc_flag():
         svg = str(charts.gauge(v, 100, "kW", "x"))
         arc = re.search(r'class="g-arc" d="M[\d.,]+ A(\d+),\d+ 0 (\d) 1', svg)
         assert arc and arc.group(2) == "0"
+
+
+# ---------------------------------------------------------------- dashboard day-by-day navigation
+def _days(db):
+    return [r["day"] for r in db.execute("SELECT day FROM daily_metrics WHERE scope=? ORDER BY day", (BUILDING,))]
+
+
+def test_dashboard_defaults_to_newest_day_and_json_matches_the_database(uon, web, db):
+    from energyaudit import dashboard as dash
+    days = _days(db)
+    cl = _login(web, "adm3")
+    j = cl.get("/home/data").get_json()
+    assert j["day"] == days[-1] and j["nav"]["is_latest"] and j["nav"]["next"] is None
+    for day in (days[0], days[len(days) // 2], days[-1]):
+        j = cl.get(f"/home/data?day={day}").get_json()
+        row = db.execute("SELECT * FROM daily_metrics WHERE scope=? AND day=?", (BUILDING, day)).fetchone()
+        assert j["day"] == day
+        assert j["n"]["total_kwh"] == pytest.approx(row["total_kwh"])
+        assert j["n"]["peak_kw"] == pytest.approx(row["peak_kw"])
+        assert len(j["load"]) in (46, 47, 48, 49, 50)
+        ms = day[:8] + "01"
+        used = db.execute("SELECT SUM(total_kwh) FROM daily_metrics WHERE scope=? AND day BETWEEN ? AND ?", (BUILDING, ms, day)).fetchone()[0]
+        assert j["n"]["month_used"] == pytest.approx(used)      # month so far follows the chosen day
+
+
+def test_dashboard_navigation_edges_and_bad_dates(uon, web, db):
+    days = _days(db)
+    cl = _login(web, "adm3")
+    first = cl.get(f"/home/data?day={days[0]}").get_json()["nav"]
+    assert first["prev"] is None and first["is_first"] and first["next"] == days[1]
+    mid = cl.get(f"/home/data?day={days[5]}").get_json()["nav"]
+    assert mid["prev"] == days[4] and mid["next"] == days[6] and not mid["is_latest"]
+    assert cl.get("/home/data?day=2000-01-01").get_json()["day"] == days[0]      # before the data: nearest day
+    assert cl.get("/home/data?day=2999-01-01").get_json()["day"] == days[-1]     # after the data: newest day
+    assert cl.get("/home/data?day=not-a-date").get_json()["day"] == days[-1]
+    assert cl.get("/home/data?day=").get_json()["day"] == days[-1]
+
+
+def test_dashboard_page_renders_the_requested_day_without_javascript(uon, web, db):
+    days = _days(db)
+    cl = _login(web, "adm3")
+    html = cl.get(f"/home?day={days[3]}").get_data(as_text=True)
+    assert f'value="{days[3]}"' in html and f"/home?day={days[2]}" in html and f"/home?day={days[4]}" in html
+    assert 'id="dn-last"' in html and 'id="dn-first"' in html and "dashboard.js" in html
+    latest = cl.get("/home").get_data(as_text=True)
+    assert f'value="{days[-1]}"' in latest and 'data-nav="last"' in latest
+
+
+def test_dashboard_data_needs_the_dashboard_permission_and_a_session(uon, web):
+    assert web.test_client().get("/home/data").status_code in (302, 401, 403)
+    assert _login(web, "view3").get("/home/data").status_code in (200, 403)
+
+
+def test_dashboard_page_has_no_inline_script_or_style(uon, web):
+    html = _login(web, "adm3").get("/home").get_data(as_text=True)
+    assert not re.search(r"<script(?![^>]*\ssrc=)[^>]*>", html)
+    assert " style=" not in html and "<style" not in html
