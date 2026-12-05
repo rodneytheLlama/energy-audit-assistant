@@ -1,8 +1,8 @@
-# Energy Audit Assistant — v4
+# Energy Audit Assistant — snapshot 9
 
 Daily energy reports for **University of Nairobi Towers** from smart-meter CSV files. Readings are validated, energy and peak demand are computed and stored in SQLite, anomalies are flagged by rules, and a plain-English summary is written in which **every number is checked against the database** before it is shown.
 
-## New in v4: day-by-day dashboard
+## New in snapshot 9: day-by-day dashboard
 The dashboard (`/home`) now moves through the historical data one day at a time, starting at the newest.
 - **Oldest · Previous · Latest · Next** buttons, a date picker, and a draggable strip of every day's total energy
 - Arrow keys step a day; Home and End jump to the oldest and newest
