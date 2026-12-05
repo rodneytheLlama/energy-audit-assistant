@@ -1,117 +1,180 @@
 <!doctype html>
-{# PAGE: the front page. Public, no database data. Same colours as the rest of the site (tokens from app.css, light and dark). A hero with a drawing load curve, the animated block diagram of the data flow with a caption for each stage (landing.js drives it), a proof strip for the number check, and a closing Get-started band. Without JavaScript the captions are a numbered list and every arrow animates. #}
+{# PAGE: the front page. Public, no database data, standalone (does not extend base.html). A hazy tower backdrop, frosted-glass cards, and one animated pipeline that explains in plain English what the system is doing, event by event (landing.js drives it). All numbers on this page are made-up illustration. Without JavaScript the stages are a numbered list; with reduced-motion the animation becomes a step-through. No inline script or style: the Content-Security-Policy would block them. #}
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Welcome · Energy Audit</title>
 <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
-<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='welcome.css') }}">
 <script src="{{ url_for('static', filename='theme.js') }}"></script>
 </head>
 <body class="wl">
 <a class="skip" href="#flow">Skip to the workflow</a>
-<header class="w-top"><div class="w-bar">
+
+{# The backdrop: an original, hazy drawing of a tall office tower. Decorative only. #}
+<div class="backdrop" aria-hidden="true">
+  <svg viewBox="0 0 700 1000" preserveAspectRatio="xMaxYMax slice" focusable="false">
+    <defs>
+      <linearGradient id="tw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4b4743"/><stop offset="1" stop-color="#8a8581"/></linearGradient>
+      <linearGradient id="tw2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#77726d"/><stop offset="1" stop-color="#a9a49f"/></linearGradient>
+      <pattern id="win" width="20" height="26" patternUnits="userSpaceOnUse"><rect x="3" y="4" width="12" height="16" rx="1.5" fill="#ffffff" opacity=".16"/></pattern>
+      <linearGradient id="haze" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9e7e4" stop-opacity="0"/><stop offset="1" stop-color="#e9e7e4" stop-opacity=".9"/></linearGradient>
+    </defs>
+    <rect x="565" y="520" width="90" height="480" fill="url(#tw2)" opacity=".7"/>
+    <rect x="210" y="360" width="130" height="640" fill="url(#tw2)" opacity=".8"/>
+    <rect x="210" y="360" width="130" height="640" fill="url(#win)" opacity=".8"/>
+    <rect x="375" y="150" width="170" height="850" fill="url(#tw)"/>
+    <rect x="395" y="104" width="130" height="50" fill="url(#tw)"/>
+    <rect x="428" y="62" width="64" height="46" fill="url(#tw)"/>
+    <line x1="460" y1="0" x2="460" y2="64" stroke="#4b4743" stroke-width="3"/>
+    <rect x="375" y="150" width="170" height="850" fill="url(#win)"/>
+    <g fill="#f27a21" opacity=".55">
+      <rect x="388" y="210" width="12" height="16"/><rect x="428" y="236" width="12" height="16"/><rect x="488" y="262" width="12" height="16"/>
+      <rect x="408" y="314" width="12" height="16"/><rect x="508" y="340" width="12" height="16"/><rect x="448" y="392" width="12" height="16"/>
+      <rect x="388" y="444" width="12" height="16"/><rect x="468" y="470" width="12" height="16"/><rect x="428" y="522" width="12" height="16"/>
+      <rect x="508" y="574" width="12" height="16"/><rect x="408" y="626" width="12" height="16"/><rect x="488" y="678" width="12" height="16"/>
+      <rect x="448" y="730" width="12" height="16"/><rect x="388" y="782" width="12" height="16"/><rect x="228" y="430" width="12" height="16"/>
+      <rect x="268" y="560" width="12" height="16"/><rect x="248" y="690" width="12" height="16"/>
+    </g>
+    <rect x="150" y="900" width="520" height="100" fill="#6a6560" opacity=".8"/>
+    <rect x="0" y="560" width="700" height="440" fill="url(#haze)"/>
+  </svg>
+</div>
+
+<header class="top"><div class="wrap bar">
   <a class="brand" href="{{ url_for('landing') }}"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z" fill="currentColor"/></svg><span>Energy Audit</span></a>
-  <aside class="w-credit" aria-label="Author and course"><strong>RODNEY BOSSA</strong><span>FACULTY OF ENGINEERING</span><span>FEE 6101 SOFTWARE ENGINEERING</span></aside>
+  <aside class="credit" aria-label="Author and course"><strong>RODNEY BOSSA</strong><span>FACULTY OF ENGINEERING</span><span>FEE 6101 SOFTWARE ENGINEERING</span></aside>
 </div></header>
 
-<section class="w-hero">
-  <div class="w-wrap w-hero-in">
-    <p class="eyebrow">{{ org }} · {{ brand }}</p>
-    <h1>Know what your building <em>used</em>, and why.</h1>
-    <p class="sub">100 meters, 100 KPLC accounts, one calm daily report. Anomalies are flagged, and the plain-English summary is checked: every number in it is matched against the database.</p>
-    <p class="w-cta"><a class="w-btn" href="{{ url_for('home') }}">Get started <span aria-hidden="true">→</span></a><a class="w-ghost" href="#flow">See how it works</a></p>
+<main id="main">
+<section class="wrap hero" aria-labelledby="hero-h">
+  <div class="hero-copy">
+    <p class="where">{{ org }}, {{ brand }}</p>
+    <h1 id="hero-h">Know what your building used, and why.</h1>
+    <p class="lede">Every meter and every piece of equipment in one place. Faulty meters are caught, the biggest users are named with advice on cutting them, and each number in the daily summary is matched to the database before you see it.</p>
+    <p class="cta"><a class="btn go" href="{{ url_for('dashboard') }}">Get started</a><a class="btn ghost" href="#flow">See how it works</a></p>
     {% if not user %}<p class="fine">You will be asked to sign in first.</p>{% endif %}
   </div>
-  <svg class="w-curve" viewBox="0 0 1200 160" preserveAspectRatio="none" aria-hidden="true">
-    <path class="fill" d="M0,130 C80,128 140,122 200,108 C260,86 300,50 380,44 C460,40 520,64 600,60 C680,56 720,28 800,26 C880,24 940,72 1020,92 C1100,108 1150,122 1200,124 L1200,160 L0,160 Z"/>
-    <path class="line" pathLength="1" d="M0,130 C80,128 140,122 200,108 C260,86 300,50 380,44 C460,40 520,64 600,60 C680,56 720,28 800,26 C880,24 940,72 1020,92 C1100,108 1150,122 1200,124"/>
-    <g class="peak"><circle cx="800" cy="26" r="12" class="ring"/><circle cx="800" cy="26" r="4.5" class="dot"/></g>
-  </svg>
+
 </section>
 
-<section class="w-flow flow" id="flow" aria-labelledby="flow-h">
-  <div class="w-wrap">
-  <p class="eyebrow">The workflow</p>
-  <h2 id="flow-h">How the data flows</h2>
-  <p class="sub">From a monthly KPLC bill to a daily summary you can trust. Press a stage, or let it play.</p>
-  <div class="flowgrid">
-    <figure class="diagram">
-      <svg viewBox="0 0 968 410" role="img" aria-labelledby="dg-t dg-d" id="dg">
-        <title id="dg-t">Block diagram of the data flow</title>
-        <desc id="dg-d">KPLC bills are read and checked, then saved as a consolidated CSV and in a database. Smart-meter files are checked and saved in the same database. The data is analysed, summarised in structured JSON, every number is verified, and the daily report is shown.</desc>
-        <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker></defs>
-
-        <text class="lane" x="20" y="14">KPLC BILLS (monthly, one per account)</text>
-        <text class="lane" x="20" y="138">SMART-METER FILES (every 30 minutes)</text>
-        <text class="lane" x="20" y="290">ANALYSE · EXPLAIN · CHECK · REPORT</text>
-
-        <g class="links">
-          <g class="link" data-link="1"><path id="w1" class="wire" d="M210,66 H266"/><circle r="5" class="packet"><animateMotion dur="1.4s" repeatCount="indefinite"><mpath href="#w1"/></animateMotion></circle><circle r="5" class="packet"><animateMotion dur="1.4s" begin="0.7s" repeatCount="indefinite"><mpath href="#w1"/></animateMotion></circle></g>
-          <g class="link" data-link="2"><path id="w2" class="wire" d="M456,66 H512"/><circle r="5" class="packet"><animateMotion dur="1.4s" repeatCount="indefinite"><mpath href="#w2"/></animateMotion></circle><circle r="5" class="packet"><animateMotion dur="1.4s" begin="0.7s" repeatCount="indefinite"><mpath href="#w2"/></animateMotion></circle></g>
-          <g class="link" data-link="3"><path id="w3" class="wire" d="M702,66 H758"/><circle r="5" class="packet"><animateMotion dur="1.4s" repeatCount="indefinite"><mpath href="#w3"/></animateMotion></circle><circle r="5" class="packet"><animateMotion dur="1.4s" begin="0.7s" repeatCount="indefinite"><mpath href="#w3"/></animateMotion></circle></g>
-          <g class="link" data-link="4"><path id="w4" class="wire" d="M210,190 H266"/><circle r="5" class="packet"><animateMotion dur="1.4s" repeatCount="indefinite"><mpath href="#w4"/></animateMotion></circle><circle r="5" class="packet"><animateMotion dur="1.4s" begin="0.7s" repeatCount="indefinite"><mpath href="#w4"/></animateMotion></circle></g>
-          <g class="link" data-link="5"><path id="w5" class="wire" d="M456,190 H758"/><circle r="5" class="packet"><animateMotion dur="2.4s" repeatCount="indefinite"><mpath href="#w5"/></animateMotion></circle><circle r="5" class="packet"><animateMotion dur="2.4s" begin="1.2s" repeatCount="indefinite"><mpath href="#w5"/></animateMotion></circle></g>
-          <g class="link" data-link="6"><path id="w6" class="wire" d="M853,228 V300"/><circle r="5" class="packet"><animateMotion dur="1.2s" repeatCount="indefinite"><mpath href="#w6"/></animateMotion></circle><circle r="5" class="packet"><animateMotion dur="1.2s" begin="0.6s" repeatCount="indefinite"><mpath href="#w6"/></animateMotion></circle></g>
-          <g class="link" data-link="7"><path id="w7" class="wire" d="M758,342 H702"/><circle r="5" class="packet"><animateMotion dur="1.4s" repeatCount="indefinite"><mpath href="#w7"/></animateMotion></circle><circle r="5" class="packet"><animateMotion dur="1.4s" begin="0.7s" repeatCount="indefinite"><mpath href="#w7"/></animateMotion></circle></g>
-          <g class="link" data-link="8"><path id="w8" class="wire" d="M512,342 H456"/><circle r="5" class="packet"><animateMotion dur="1.4s" repeatCount="indefinite"><mpath href="#w8"/></animateMotion></circle><circle r="5" class="packet"><animateMotion dur="1.4s" begin="0.7s" repeatCount="indefinite"><mpath href="#w8"/></animateMotion></circle></g>
-          <g class="link" data-link="9"><path id="w9" class="wire" d="M266,342 H210"/><circle r="5" class="packet"><animateMotion dur="1.4s" repeatCount="indefinite"><mpath href="#w9"/></animateMotion></circle><circle r="5" class="packet"><animateMotion dur="1.4s" begin="0.7s" repeatCount="indefinite"><mpath href="#w9"/></animateMotion></circle></g>
-        </g>
-
-        <g class="node in" data-step="1" transform="translate(20,24)" tabindex="0" role="button" aria-label="Step 1: KPLC bills"><rect width="190" height="84" rx="10"/><circle cx="20" cy="20" r="11" class="badge"/><text class="num" x="20" y="24">1</text><text class="t1" x="40" y="25">KPLC bills</text><text class="t2" x="14" y="52">100 meters, 100 accounts</text><text class="t2" x="14" y="70">one bill each, monthly</text></g>
-        <g class="node proc" data-step="2" transform="translate(266,24)" tabindex="0" role="button" aria-label="Step 2: Bill reader"><rect width="190" height="84" rx="10"/><circle cx="20" cy="20" r="11" class="badge"/><text class="num" x="20" y="24">2</text><text class="t1" x="40" y="25">Bill reader</text><text class="t2" x="14" y="52">match columns, check</text><text class="t2" x="14" y="70">dates, units, accounts</text></g>
-        <g class="node store" data-step="3" transform="translate(512,24)" tabindex="0" role="button" aria-label="Step 3: Consolidated CSV"><rect width="190" height="84" rx="10"/><circle cx="20" cy="20" r="11" class="badge"/><text class="num" x="20" y="24">3</text><text class="t1" x="40" y="25">Consolidated CSV</text><text class="t2" x="14" y="52">every bill, fixed columns</text><text class="t2" x="14" y="70">bills_consolidated.csv</text></g>
-        <g class="node in" data-step="4" transform="translate(20,148)" tabindex="0" role="button" aria-label="Step 4: Smart-meter files"><rect width="190" height="84" rx="10"/><circle cx="20" cy="20" r="11" class="badge"/><text class="num" x="20" y="24">4</text><text class="t1" x="40" y="25">Smart-meter CSV</text><text class="t2" x="14" y="52">kW readings per meter</text><text class="t2" x="14" y="70">from the building</text></g>
-        <g class="node proc" data-step="5" transform="translate(266,148)" tabindex="0" role="button" aria-label="Step 5: Reading checks"><rect width="190" height="84" rx="10"/><circle cx="20" cy="20" r="11" class="badge"/><text class="num" x="20" y="24">5</text><text class="t1" x="40" y="25">Reading checks</text><text class="t2" x="14" y="52">units, gaps, duplicates,</text><text class="t2" x="14" y="70">impossible values</text></g>
-        <g class="node store" data-step="6" transform="translate(758,24)" tabindex="0" role="button" aria-label="Step 6: SQLite database"><rect width="190" height="204" rx="10"/><circle cx="20" cy="20" r="11" class="badge"/><text class="num" x="20" y="24">6</text><text class="t1" x="40" y="25">SQLite database</text><text class="t2" x="14" y="62">Meters (add / remove</text><text class="t2" x="14" y="80">in the app)</text><text class="t2" x="14" y="108">KPLC bills</text><text class="t2" x="14" y="136">Smart-meter readings</text><text class="t2" x="14" y="164">Audit trail</text></g>
-        <g class="node proc" data-step="7" transform="translate(758,300)" tabindex="0" role="button" aria-label="Step 7: Analysis"><rect width="190" height="84" rx="10"/><circle cx="20" cy="20" r="11" class="badge"/><text class="num" x="20" y="24">7</text><text class="t1" x="40" y="25">Analysis</text><text class="t2" x="14" y="52">kWh, peak demand,</text><text class="t2" x="14" y="70">rule-based anomaly flags</text></g>
-        <g class="node ai" data-step="8" transform="translate(512,300)" tabindex="0" role="button" aria-label="Step 8: AI summary"><rect width="190" height="84" rx="10"/><circle cx="20" cy="20" r="11" class="badge"/><text class="num" x="20" y="24">8</text><text class="t1" x="40" y="25">AI summary</text><text class="t2" x="14" y="52">plain English, written</text><text class="t2" x="14" y="70">as JSON, fixed fields</text></g>
-        <g class="node proc" data-step="9" transform="translate(266,300)" tabindex="0" role="button" aria-label="Step 9: Number check"><rect width="190" height="84" rx="10"/><circle cx="20" cy="20" r="11" class="badge"/><text class="num" x="20" y="24">9</text><text class="t1" x="40" y="25">Number check</text><text class="t2" x="14" y="52">every number looked up</text><text class="t2" x="14" y="70">in the database</text></g>
-        <g class="node out" data-step="10" transform="translate(20,300)" tabindex="0" role="button" aria-label="Step 10: Daily report"><rect width="190" height="84" rx="10"/><circle cx="20" cy="20" r="11" class="badge"/><text class="num" x="20" y="24">10</text><text class="t1" x="40" y="25">Daily report</text><text class="t2" x="14" y="52">summary, charts, flags,</text><text class="t2" x="14" y="70">bills page</text></g>
-      </svg>
-      <div class="ctl" role="group" aria-label="Animation controls">
-        <button type="button" class="btn small" id="fl-prev" aria-label="Previous step">← Back</button>
-        <button type="button" class="btn small" id="fl-play" aria-pressed="true">Pause</button>
-        <button type="button" class="btn small" id="fl-next" aria-label="Next step">Next →</button>
-        <span class="dots" id="fl-dots" aria-hidden="true"></span>
+<section class="wrap flow" id="flow" aria-labelledby="flow-h">
+  <div class="card panel">
+    <div class="panel-head">
+      <div>
+        <h2 id="flow-h">How the data flows</h2>
+        <p class="sub">From a file or live reading to a checked report.</p>
       </div>
-    </figure>
-    <div class="story">
-      <p class="stepof muted small" id="fl-count" aria-live="polite"></p>
-      <ol class="captions" id="fl-captions">
-        <li data-step="1"><h3>Collect the bills</h3><p>Every one of the building's 100 meters has its own KPLC account, so the facilities office gets one bill per account each month. The files are uploaded on the Bills page, not typed in.</p></li>
-        <li data-step="2"><h3>Read and check each bill</h3><p>The reader finds the columns by meaning (“Account No”, “A/C NO”…), understands Kenyan dates and KES amounts, and checks every bill: sensible dates, units that match the meter readings, an account that belongs to a registered meter. A bad row is rejected and listed; nothing is quietly fixed.</p></li>
-        <li data-step="3"><h3>One consolidated CSV</h3><p>Every accepted bill is written to a single tidy CSV with fixed columns: account, meter, period, kWh, kVA, each charge and the total. Open it in Excel or hand it on.</p></li>
-        <li data-step="4"><h3>Smart-meter readings</h3><p>Where meters also log every 30 minutes, those CSV files are uploaded as well. They give the day-by-day picture a monthly bill cannot, and a way to cross-check the bill.</p></li>
-        <li data-step="5"><h3>Check the readings</h3><p>Units are converted to kW and kWh, missing intervals and duplicates are reported, and impossible values are rejected before anything is stored.</p></li>
-        <li data-step="6"><h3>Store it in SQLite</h3><p>Meters, bills and readings live in one database file. Meters can be added or removed in the app, and every change is recorded in an audit trail.</p></li>
-        <li data-step="7"><h3>Work out the figures</h3><p>For each day: energy in kWh per interval, the peak demand, and the overnight base load. Simple rules compare them with a typical day to flag anomalies. Bills are compared with each meter's own history and with the smart meter.</p></li>
-        <li data-step="8"><h3>Write the summary</h3><p>The computed figures go to a writer (an AI model, or a built-in template) that must answer in JSON with fixed fields: a headline, an overview and suggested actions.</p></li>
-        <li data-step="9"><h3>Check every number</h3><p>Each number in the summary is looked up in the database. If one does not match, the draft is retried, and if it still fails the plain template is used. Unchecked text is never shown as verified.</p></li>
-        <li data-step="10"><h3>Read the daily report</h3><p>Facilities staff get one page per day: the summary, the figures against a typical day, charts, and the flags worth a look. Press <strong>Get started</strong> to open it.</p></li>
-      </ol>
+      <button type="button" class="pbtn" id="c-play" aria-pressed="false" aria-label="Pause animation" title="Pause animation">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><g id="ic-pause"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></g><path id="ic-play" d="M8 5.5v13l11-6.5z" hidden/></svg>
+      </button>
     </div>
-  </div>
-
+    <div class="flowgrid">
+      <div class="scroller" id="scroller" tabindex="0" aria-label="Pipeline diagram, scrolls sideways on small screens">
+        <svg id="pipe" viewBox="0 0 1000 440" role="img" aria-labelledby="pipe-t">
+          <title id="pipe-t">Block diagram of the data flow: meter files and live readings pass the inspector, are stored in SQLite, analysed, summarised, number-checked and published as reports.</title>
+        </svg>
+      </div>
+      <aside class="card dark narr" aria-labelledby="narr-h">
+        <div class="narr-top"><h2 id="narr-h">What is happening now</h2><span class="pill" id="pill">Active</span></div>
+        <p class="now" id="now"><span class="tag" id="now-tag">Meter files</span> A file arrives and is opened.</p>
+        <p class="sr" id="sr-live" role="status" aria-live="polite"></p>
+      </aside>
+    </div>
+    <details class="stage-list" id="stage-list">
+      <summary>Read the stages as a list</summary>
+      <ol class="stages" id="stages">
+        <li data-stage="files"><strong>Meter files.</strong> Facilities staff upload the smart-meter export, one reading every 30 minutes for each meter. KPLC bills are read separately and matched by account number.</li>
+        <li data-stage="live"><strong>Live feed.</strong> Gateways can also send voltage, current, power factor and power as they are measured. These readings go through the same checks as files.</li>
+        <li data-stage="insp"><strong>Inspector.</strong> Checks units, gaps, duplicates, impossible values and bad timestamps. Nothing is silently fixed.</li>
+        <li data-stage="bin"><strong>Rejected.</strong> Readings that fail the inspection are kept in a list with the reason, so a person can decide what to do.</li>
+        <li data-stage="store"><strong>SQLite store.</strong> Readings that pass are saved, one row per meter per interval, together with who loaded them and when.</li>
+        <li data-stage="maths"><strong>Energy maths.</strong> Works out kWh for each interval and day, peak demand in kW, load factor and the overnight baseload.</li>
+        <li data-stage="faults"><strong>Meter checks.</strong> Looks for meters that are stuck, silent, reading outside their range or whose power does not match voltage and current.</li>
+        <li data-stage="anom"><strong>Anomaly rules.</strong> Compares each day with a typical day of the same kind and flags spikes, high night use and low data coverage.</li>
+        <li data-stage="analytics"><strong>Equipment advice.</strong> Ranks the equipment that uses the most, shows when it uses it, and suggests what to change.</li>
+        <li data-stage="writer"><strong>AI summary.</strong> Writes a plain-English summary as JSON with fixed fields, using only the computed figures.</li>
+        <li data-stage="verifier"><strong>Number check.</strong> Matches every figure in the summary to the database. A draft that fails goes back for another try, then to a standard template.</li>
+        <li data-stage="report"><strong>Reports.</strong> The checked daily report, plus weekly and monthly reports built from the same days.</li>
+      </ol>
+    </details>
   </div>
 </section>
 
-<section class="w-proof" aria-labelledby="pf-h"><div class="w-wrap">
-  <p class="eyebrow">Why you can trust it</p>
-  <h2 id="pf-h">The summary can only say what the database says</h2>
-  <p class="quote">“Tuesday used <mark>41,280 kWh</mark>, with demand peaking at <mark>2,415 kW</mark> at <mark>14:30</mark>. Overnight base load was <mark>612 kW</mark>.”</p>
-  <ul class="checks" aria-label="Example verification">
-    <li><span>41,280 kWh</span><b>matches the database</b></li><li><span>2,415 kW</span><b>matches the database</b></li><li><span>14:30</span><b>matches the database</b></li><li><span>612 kW</span><b>matches the database</b></li>
+<section class="wrap cards" aria-label="Live indicators, illustration">
+  <article class="card dark status" aria-labelledby="st-h">
+    <div class="narr-top"><h2 id="st-h">System status</h2><span class="pill" id="pill2">Active</span></div>
+    <dl class="rows" id="rows">
+      <div data-row="insp"><dt>Inspector</dt><dd>Ready</dd></div>
+      <div data-row="store"><dt>SQLite store</dt><dd>Ready</dd></div>
+      <div data-row="checks"><dt>Meter and anomaly checks</dt><dd>Ready</dd></div>
+      <div data-row="advice"><dt>Equipment advice</dt><dd>Ready</dd></div>
+      <div data-row="writer"><dt>Summary writer</dt><dd>Ready</dd></div>
+      <div data-row="verify"><dt>Number check</dt><dd>Ready</dd></div>
+    </dl>
+  </article>
+
+  <article class="card orange load" aria-labelledby="ld-h">
+    <div class="card-top"><h2 id="ld-h">Load today</h2><span class="unit">kW, half-hourly</span></div>
+    <svg id="rods" viewBox="0 0 480 150" role="img" aria-label="Illustration of a building's half-hourly load through a day: low overnight, rising through the morning, high in working hours."></svg>
+    <p class="big"><span id="kw-now">0</span><small>kW now</small></p>
+  </article>
+
+  <article class="card live" aria-labelledby="lv-h">
+    <div class="card-top"><h2 id="lv-h">Live feed</h2><span class="unit">UT-014, sample</span></div>
+    <svg id="boxes" viewBox="0 0 320 170" role="img" aria-label="Four level gauges for voltage, current, power factor and power."></svg>
+  </article>
+
+  <article class="card tally" aria-labelledby="tl-h">
+    <h2 id="tl-h">Since you opened this page</h2>
+    <dl class="nums">
+      <div><dt>Readings processed</dt><dd id="n-proc">0</dd></div>
+      <div><dt>Rejected</dt><dd id="n-rej">0</dd></div>
+      <div><dt>Anomalies flagged</dt><dd id="n-anom">0</dd></div>
+      <div><dt>Meters to check</dt><dd id="n-fault">0</dd></div>
+      <div><dt>Figures checked</dt><dd id="n-chk">0</dd></div>
+    </dl>
+    <svg id="ticks" viewBox="0 0 300 26" aria-hidden="true"></svg>
+    <p class="tickcap"><span id="n-match">0</span> of <span id="n-chk2">0</span> figures matched the database</p>
+  </article>
+</section>
+
+<section class="wrap new" aria-labelledby="new-h">
+  <h2 id="new-h">What is new</h2>
+  <ul class="newgrid">
+    <li class="card">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h4"/></svg>
+      <h3>Meter management</h3><p>Register each meter with its ID, location, type and what it monitors, then keep the details up to date.</p>
+    </li>
+    <li class="card">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></svg>
+      <h3>Faulty-meter detection</h3><p>Stuck, silent and out-of-range meters are flagged, with the evidence, so you know which readings to doubt.</p>
+    </li>
+    <li class="card">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>
+      <h3>Equipment-level analytics</h3><p>See which lights, computers, printers and plant use the most, when they use it, and what to change.</p>
+    </li>
+    <li class="card">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4l3-7 5 14 3-7h5"/></svg>
+      <h3>Live readings</h3><p>Voltage, current, power factor and more arrive as they are measured, next to the usual file uploads.</p>
+    </li>
+    <li class="card">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>
+      <h3>Weekly and monthly reports</h3><p>Totals, peaks, flags and advice for any week or month, ready to read or print.</p>
+    </li>
   </ul>
-  <p class="fine">Illustrative example of the check; real figures appear in the daily report.</p>
-</div></section>
-
-<section class="w-end">
-  <h2>Ready when you are.</h2>
-  <p class="w-cta"><a class="w-btn big" href="{{ url_for('home') }}">Get started <span aria-hidden="true">→</span></a></p>
 </section>
+
+<section class="wrap band-wrap" aria-labelledby="band-h">
+  <div class="card dark band">
+    <div><h2 id="band-h">Open the dashboard</h2><p>See today's load, the meters that need a look, and the report for the latest day.</p></div>
+    <a class="btn go" href="{{ url_for('dashboard') }}">Get started</a>
+  </div>
+</section>
+</main>
+
+<footer class="wrap foot"><span>{{ brand }}, {{ org }}</span><span>Every number on this page is made up, to show how the system works.</span></footer>
 <script src="{{ url_for('static', filename='landing.js') }}"></script>
 </body>
 </html>

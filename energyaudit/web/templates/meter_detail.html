@@ -1,0 +1,59 @@
+{% extends "base.html" %}{% from "_health.html" import hp, faultcard with context %}{% from "_m.html" import csrf with context %}{% block title %}Meter {{ m.meter_id }}{% endblock %}{% block content %}
+{# PAGE: everything about one meter: identification, where it is and what it monitors, technical details, health, equipment on it, latest electrical readings. #}
+
+<div class="hello"><div><h1>{{ m.label }}</h1><p>{{ m.meter_id }}{% if m.location %} · {{ m.location }}{% endif %} {{ hp(h.state) }}</p></div>
+  <div class="actions-row noprint">{% if can('bills.view') %}<a class="btn" href="{{ url_for('bills_page', meter=m.meter_id) }}">Bills</a>{% endif %}<a class="btn" href="{{ url_for('home') }}">Daily report</a>{% if can('meters.remove') %}<a class="btn" href="{{ url_for('meter_remove', mid=m.meter_id) }}">Remove…</a>{% endif %}</div></div>
+
+{% if h.faults %}<section class="panel"><h2>Health findings</h2><ul class="faultlist">{% for f in h.faults %}{{ faultcard(f, url_for('meter_detail', mid=m.meter_id), m.meter_id) }}{% endfor %}</ul></section>{% endif %}
+
+{% if latest %}<section class="panel"><h2>Latest electrical readings</h2>
+  <div class="latest">{% for k, v in latest.items() if k in params %}<div><span>{{ params[k].label }}</span><b>{{ v.value|num(params[k].decimals) }} <small>{{ params[k].unit }}</small></b><span class="tag">{{ v.ts_utc|stamp }}{% if v.live %} · live{% endif %}</span></div>{% endfor %}</div>
+  {% for f in figs %}<figure class="chartbox"><figcaption class="small muted">{{ f.label }}, last 48 hours{% if f.key == 'voltage_v' %}. Shaded band is the allowed range.{% endif %}</figcaption>{{ f.chart }}</figure>{% endfor %}
+</section>{% else %}<section class="panel"><h2>Electrical readings</h2><p class="muted">This meter has sent only energy (kWh/kW) so far. Voltage, current, power factor and frequency appear once a measurement file or the live feed includes them.</p></section>{% endif %}
+
+<section class="panel"><h2>Equipment on this meter</h2>
+  {% if items %}<p>{{ items|length }} item{{ '' if items|length == 1 else 's' }} itemised, an estimated <strong>{{ total_kw|num(0) }} kWh</strong> on a weekday{% if cov and cov.pct %}, about <strong>{{ cov.pct|num(0) }}%</strong> of the {{ cov.metered_kwh|num(0) }} kWh the meter shows{% endif %}. <span class="badge-est">estimate</span></p>
+  <div class="table-wrap"><table class="compact"><thead><tr><th>Item</th><th>Area</th><th class="r">Qty</th><th class="r">Installed kW</th><th class="r">kWh / weekday</th><th>Basis</th></tr></thead><tbody>
+  {% for i in items[:25] %}<tr><td><a href="{{ url_for('equipment_detail', eid=i.equipment_id) }}">{{ i.name }}</a></td><td>{{ i.area or '–' }}</td><td class="r num">{{ i.qty }}</td><td class="r num">{{ i.installed_kw|num(1) }}</td><td class="r num">{{ i.wk_kwh|num(1) }}</td><td>{% if i.monitored %}<span class="badge-meas">measured</span>{% else %}<span class="badge-est">estimate</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+  {% if items|length > 25 %}<p class="small muted">Showing 25 of {{ items|length }}. <a href="{{ url_for('equipment_page', meter=m.meter_id) }}">See all</a></p>{% endif %}
+  {% else %}<p class="muted">No equipment is itemised on this meter. <a href="{{ url_for('equipment_page', meter=m.meter_id) }}">Add some</a>.</p>{% endif %}
+</section>
+
+{% if trend %}<section class="panel"><h2>Daily energy, last 30 days</h2><figure class="chartbox">{{ trend }}</figure></section>{% endif %}
+
+<form method="post" class="panel">{{ csrf() }}<h2>Meter details</h2>
+  {% set ro = not can('meters.edit') %}
+  <fieldset><legend>Identification</legend><div class="fgrid">
+    <label>Meter ID<input value="{{ m.meter_id }}" disabled></label>
+    <label>Name<input name="label" value="{{ m.label }}" maxlength="80" required{% if ro %} disabled{% endif %}></label>
+    <label>KPLC account no.<input name="kplc_account" value="{{ m.kplc_account or '' }}" maxlength="20"{% if ro %} disabled{% endif %}></label>
+    <label>Meter no. (printed on the meter)<input name="meter_no" value="{{ m.meter_no or '' }}" maxlength="30"{% if ro %} disabled{% endif %}></label>
+    <label>Serial number<input name="serial_no" value="{{ m.serial_no or '' }}" maxlength="60"{% if ro %} disabled{% endif %}></label>
+    <label>Meter type<select name="meter_type"{% if ro %} disabled{% endif %}><option value=""></option>{% for t in types %}<option{% if m.meter_type == t %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+  </div></fieldset>
+  <fieldset><legend>Where it is and what it monitors</legend><div class="fgrid">
+    <label>Location<input name="location" value="{{ m.location or '' }}" maxlength="80"{% if ro %} disabled{% endif %}></label>
+    <label>Floor<input name="floor" value="{{ m.floor or '' }}" maxlength="30"{% if ro %} disabled{% endif %}></label>
+    <label class="wide">Area or equipment monitored<input name="area_served" value="{{ m.area_served or '' }}" maxlength="160" placeholder="e.g. Level 5 offices, lifts 1 and 2"{% if ro %} disabled{% endif %}></label>
+    <label class="check wide"><input type="checkbox" name="include" value="1"{% if m.include_in_total %} checked{% endif %}{% if ro %} disabled{% endif %}> Counts towards the building total <span class="hint">Leave unticked for a sub-meter whose energy another meter already includes.</span></label>
+  </div></fieldset>
+  <fieldset><legend>Technical</legend><div class="fgrid">
+    <label>Manufacturer<input name="manufacturer" value="{{ m.manufacturer or '' }}" maxlength="60"{% if ro %} disabled{% endif %}></label>
+    <label>Model<input name="model" value="{{ m.model or '' }}" maxlength="60"{% if ro %} disabled{% endif %}></label>
+    <label>Phases<select name="phases"{% if ro %} disabled{% endif %}>{% for p in (1, 3) %}<option value="{{ p }}"{% if (m.phases or 3) == p %} selected{% endif %}>{{ p }}-phase</option>{% endfor %}</select></label>
+    <label>Rated voltage (V)<input name="rated_voltage_v" value="{{ m.rated_voltage_v or '' }}" inputmode="decimal"{% if ro %} disabled{% endif %}></label>
+    <label>Rated current (A)<input name="rated_current_a" value="{{ m.rated_current_a or '' }}" inputmode="decimal"{% if ro %} disabled{% endif %}></label>
+    <label>CT ratio<input name="ct_ratio" value="{{ m.ct_ratio or '' }}" placeholder="e.g. 400/5"{% if ro %} disabled{% endif %}></label>
+    <label>Accuracy class<input name="accuracy_class" value="{{ m.accuracy_class or '' }}" placeholder="e.g. 0.5S"{% if ro %} disabled{% endif %}></label>
+    <label>Communication<input name="comms" value="{{ m.comms or '' }}" placeholder="e.g. Modbus RTU, GSM"{% if ro %} disabled{% endif %}></label>
+    <label>Installed on<input type="date" name="install_date" value="{{ m.install_date or '' }}"{% if ro %} disabled{% endif %}></label>
+    <label>Last calibrated<input type="date" name="last_calibrated" value="{{ m.last_calibrated or '' }}"{% if ro %} disabled{% endif %}></label>
+    <label class="wide">Notes<textarea name="notes" maxlength="500"{% if ro %} disabled{% endif %}>{{ m.notes or '' }}</textarea></label>
+  </div></fieldset>
+  {% if not ro %}<button class="btn primary">Save meter</button>{% endif %}
+</form>
+
+{% if can('faults.manage') %}<form method="post" action="{{ url_for('meter_status', mid=m.meter_id) }}" class="panel noprint">{{ csrf() }}<h2>Service status</h2>
+  <p class="muted small">A meter marked “maintenance” is not reported as faulty while it is being repaired. “Decommissioned” hides it from live views.</p>
+  <div class="filters"><label>Status<select name="status">{% for st in statuses %}<option{% if (m.status or 'active') == st %} selected{% endif %}>{{ st }}</option>{% endfor %}</select></label><button class="btn">Set status</button></div></form>{% endif %}
+{% endblock %}

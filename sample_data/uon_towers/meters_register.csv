@@ -1,101 +1,31 @@
-meter_id,label,kplc_account,meter_no,location,include_in_total
-UT-001,Level 01 East - Offices,90000101,47294919105,"Level 1, East wing",yes
-UT-002,Level 01 West - Offices,90000102,43522798642,"Level 1, West wing",yes
-UT-003,Level 02 East - Offices,90000103,47493598146,"Level 2, East wing",yes
-UT-004,Level 02 West - Offices,90000104,44405809747,"Level 2, West wing",yes
-UT-005,Level 03 East - Offices,90000105,42303098497,"Level 3, East wing",yes
-UT-006,Level 03 West - Offices,90000106,49769809255,"Level 3, West wing",yes
-UT-007,Level 04 East - Offices,90000107,49438570424,"Level 4, East wing",yes
-UT-008,Level 04 West - Offices,90000108,43269380278,"Level 4, West wing",yes
-UT-009,Level 05 East - Offices,90000109,47287550638,"Level 5, East wing",yes
-UT-010,Level 05 West - Offices,90000110,44618196973,"Level 5, West wing",yes
-UT-011,Level 06 East - Offices,90000111,48044999245,"Level 6, East wing",yes
-UT-012,Level 06 West - Offices,90000112,43845199087,"Level 6, West wing",yes
-UT-013,Level 07 East - Offices,90000113,46489667868,"Level 7, East wing",yes
-UT-014,Level 07 West - Offices,90000114,44608698330,"Level 7, West wing",yes
-UT-015,Level 08 East - Offices,90000115,42241417136,"Level 8, East wing",yes
-UT-016,Level 08 West - Offices,90000116,44291181424,"Level 8, West wing",yes
-UT-017,Level 09 East - Offices,90000117,48931016284,"Level 9, East wing",yes
-UT-018,Level 09 West - Offices,90000118,45114760733,"Level 9, West wing",yes
-UT-019,Level 10 East - Offices,90000119,41002340482,"Level 10, East wing",yes
-UT-020,Level 10 West - Offices,90000120,44909588191,"Level 10, West wing",yes
-UT-021,Level 11 East - Offices,90000121,47001892043,"Level 11, East wing",yes
-UT-022,Level 11 West - Offices,90000122,43703488257,"Level 11, West wing",yes
-UT-023,Level 12 East - Offices,90000123,46453644632,"Level 12, East wing",yes
-UT-024,Level 12 West - Offices,90000124,42428444401,"Level 12, West wing",yes
-UT-025,Level 13 East - Offices,90000125,41506770417,"Level 13, East wing",yes
-UT-026,Level 13 West - Offices,90000126,41433990593,"Level 13, West wing",yes
-UT-027,Level 14 East - Offices,90000127,48718148638,"Level 14, East wing",yes
-UT-028,Level 14 West - Offices,90000128,43402154336,"Level 14, West wing",yes
-UT-029,Level 15 East - Offices,90000129,45857466635,"Level 15, East wing",yes
-UT-030,Level 15 West - Offices,90000130,45795365311,"Level 15, West wing",yes
-UT-031,Level 16 East - Offices,90000131,41914251117,"Level 16, East wing",yes
-UT-032,Level 16 West - Offices,90000132,44800466732,"Level 16, West wing",yes
-UT-033,Level 17 East - Offices,90000133,41430925917,"Level 17, East wing",yes
-UT-034,Level 17 West - Offices,90000134,46210840603,"Level 17, West wing",yes
-UT-035,Level 18 East - Offices,90000135,46567672464,"Level 18, East wing",yes
-UT-036,Level 18 West - Offices,90000136,41387050327,"Level 18, West wing",yes
-UT-037,Lecture hall LH-1,90000137,42043732568,Teaching block,yes
-UT-038,Lecture hall LH-2,90000138,42946513985,Teaching block,yes
-UT-039,Lecture hall LH-3,90000139,43467764733,Teaching block,yes
-UT-040,Lecture hall LH-4,90000140,45956973457,Teaching block,yes
-UT-041,Lecture hall LH-5,90000141,41815187656,Teaching block,yes
-UT-042,Lecture hall LH-6,90000142,49375769727,Teaching block,yes
-UT-043,Lecture hall LH-7,90000143,43592159721,Teaching block,yes
-UT-044,Lecture hall LH-8,90000144,41445988042,Teaching block,yes
-UT-045,Lecture hall LH-9,90000145,49429652896,Teaching block,yes
-UT-046,Lecture hall LH-10,90000146,48321113027,Teaching block,yes
-UT-047,Lecture hall LH-11,90000147,47856770577,Teaching block,yes
-UT-048,Lecture hall LH-12,90000148,41295391205,Teaching block,yes
-UT-049,Lecture hall LH-13,90000149,43638411376,Teaching block,yes
-UT-050,Computer laboratory 1,90000150,41071188213,Level 2,yes
-UT-051,Computer laboratory 2,90000151,42914290650,Level 2,yes
-UT-052,Computer laboratory 3,90000152,46051971519,Level 2,yes
-UT-053,Computer laboratory 4,90000153,41565125450,Level 2,yes
-UT-054,Computer laboratory 5,90000154,49121526442,Level 2,yes
-UT-055,Computer laboratory 6,90000155,45371822290,Level 2,yes
-UT-056,Computer laboratory 7,90000156,48305610603,Level 2,yes
-UT-057,Computer laboratory 8,90000157,49681242054,Level 2,yes
-UT-058,Server room 1,90000158,43071186680,Basement,yes
-UT-059,Server room 2,90000159,42369684368,Basement,yes
-UT-060,Server room 3,90000160,45618219000,Basement,yes
-UT-061,Server room 4,90000161,44165414498,Basement,yes
-UT-062,Passenger lift bank 1,90000162,44022328200,Core,yes
-UT-063,Passenger lift bank 2,90000163,49224873447,Core,yes
-UT-064,Passenger lift bank 3,90000164,48237646756,Core,yes
-UT-065,Passenger lift bank 4,90000165,44395309096,Core,yes
-UT-066,Passenger lift bank 5,90000166,43460189480,Core,yes
-UT-067,Passenger lift bank 6,90000167,46937077295,Core,yes
-UT-068,Chiller / AHU plant 1,90000168,43615063448,Roof plant room,yes
-UT-069,Chiller / AHU plant 2,90000169,43746220611,Roof plant room,yes
-UT-070,Chiller / AHU plant 3,90000170,49073644438,Roof plant room,yes
-UT-071,Chiller / AHU plant 4,90000171,47790140909,Roof plant room,yes
-UT-072,Chiller / AHU plant 5,90000172,49949776499,Roof plant room,yes
-UT-073,Chiller / AHU plant 6,90000173,45422913636,Roof plant room,yes
-UT-074,Water booster pumps 1,90000174,43065693802,Basement,yes
-UT-075,Water booster pumps 2,90000175,43999324637,Basement,yes
-UT-076,Water booster pumps 3,90000176,49248331254,Basement,yes
-UT-077,Water booster pumps 4,90000177,45343531383,Basement,yes
-UT-078,Common-area and parking lighting 1,90000178,49185011949,Whole building,yes
-UT-079,Common-area and parking lighting 2,90000179,47193052850,Whole building,yes
-UT-080,Common-area and parking lighting 3,90000180,46699252479,Whole building,yes
-UT-081,Common-area and parking lighting 4,90000181,44926550154,Whole building,yes
-UT-082,Common-area and parking lighting 5,90000182,42651065684,Whole building,yes
-UT-083,Common-area and parking lighting 6,90000183,42359300665,Whole building,yes
-UT-084,Common-area and parking lighting 7,90000184,47427277011,Whole building,yes
-UT-085,Common-area and parking lighting 8,90000185,44645225971,Whole building,yes
-UT-086,Cafeteria and kitchen 1,90000186,41726403161,Ground floor,yes
-UT-087,Cafeteria and kitchen 2,90000187,47073018470,Ground floor,yes
-UT-088,Cafeteria and kitchen 3,90000188,47238342684,Ground floor,yes
-UT-089,Cafeteria and kitchen 4,90000189,45430197691,Ground floor,yes
-UT-090,Cafeteria and kitchen 5,90000190,49768125889,Ground floor,yes
-UT-091,Library reading room 1,90000191,47745598168,Level 3-4,yes
-UT-092,Library reading room 2,90000192,49672028666,Level 3-4,yes
-UT-093,Library reading room 3,90000193,42953490361,Level 3-4,yes
-UT-094,Library reading room 4,90000194,48858366089,Level 3-4,yes
-UT-095,Security and CCTV room 1,90000195,43702308859,Ground floor,yes
-UT-096,Security and CCTV room 2,90000196,48762659102,Ground floor,yes
-UT-097,Generator changeover board 1,90000197,43939873955,Basement,yes
-UT-098,Generator changeover board 2,90000198,47335687959,Basement,yes
-UT-099,Bank branch (tenant) 1,90000199,44067340921,Ground floor,yes
-UT-100,Bank branch (tenant) 2,90000200,44247883714,Ground floor,yes
+meter_id,label,kplc_account,meter_no,location,include_in_total,meter_type,status,floor,area_served,serial_no,manufacturer,model,phases,rated_current_a,ct_ratio,accuracy_class,comms,install_date
+UT-001,Level 01 East - Offices,90000101,47294919105,"Level 1, East wing",yes,Floor sub-meter,active,Level 1,"Offices, Level 1, East wing",SN97759856,Landis+Gyr,E650 ZMD,3,100,100/5,1.0,DLMS/COSEM over GSM,2019-08-18
+UT-002,Level 01 West - Offices,90000102,43522798642,"Level 1, West wing",yes,Floor sub-meter,active,Level 1,"Offices, Level 1, West wing",SN42034635,Hexing,HXE310,3,100,100/5,0.5S,Modbus RTU via gateway,2019-02-10
+UT-003,Level 02 East - Offices,90000103,47493598146,"Level 2, East wing",yes,Floor sub-meter,active,Level 2,"Offices, Level 2, East wing",SN90332120,Itron,ACE6000,3,100,100/5,1.0,DLMS/COSEM over GSM,2022-05-10
+UT-004,Level 02 West - Offices,90000104,44405809747,"Level 2, West wing",yes,Floor sub-meter,active,Level 2,"Offices, Level 2, West wing",SN55470187,Schneider Electric,PM5560,3,200,200/5,0.5S,Modbus TCP,2020-08-13
+UT-005,Level 03 East - Offices,90000105,42303098497,"Level 3, East wing",yes,Floor sub-meter,active,Level 3,"Offices, Level 3, East wing",SN15139508,Hexing,HXE310,3,100,100/5,2.0,Modbus RTU via gateway,2021-03-20
+UT-006,Level 03 West - Offices,90000106,49769809255,"Level 3, West wing",yes,Floor sub-meter,active,Level 3,"Offices, Level 3, West wing",SN91384828,Itron,ACE6000,3,100,100/5,1.0,DLMS/COSEM over GSM,2024-08-22
+UT-007,Level 04 East - Offices,90000107,49438570424,"Level 4, East wing",yes,Floor sub-meter,active,Level 4,"Offices, Level 4, East wing",SN32059250,Schneider Electric,PM5560,3,200,200/5,1.0,Modbus TCP,2022-11-09
+UT-008,Level 04 West - Offices,90000108,43269380278,"Level 4, West wing",yes,Floor sub-meter,active,Level 4,"Offices, Level 4, West wing",SN35946315,Itron,ACE6000,3,200,200/5,1.0,DLMS/COSEM over GSM,2019-08-06
+UT-009,Level 05 East - Offices,90000109,47287550638,"Level 5, East wing",yes,Floor sub-meter,active,Level 5,"Offices, Level 5, East wing",SN86507373,Landis+Gyr,E650 ZMD,3,100,100/5,1.0,DLMS/COSEM over GSM,2023-10-27
+UT-010,Level 05 West - Offices,90000110,44618196973,"Level 5, West wing",yes,Floor sub-meter,active,Level 5,"Offices, Level 5, West wing",SN30615717,Itron,ACE6000,3,100,100/5,1.0,DLMS/COSEM over GSM,2020-08-26
+UT-011,Lecture hall LH-1,90000111,48044999245,Teaching block,yes,Sub-meter,active,Teaching block,"Lecture hall, lighting, projector and air-conditioning",SN79315032,Landis+Gyr,E650 ZMD,3,200,200/5,1.0,DLMS/COSEM over GSM,2023-11-20
+UT-012,Lecture hall LH-2,90000112,43845199087,Teaching block,yes,Sub-meter,active,Teaching block,"Lecture hall, lighting, projector and air-conditioning",SN38809243,Landis+Gyr,E650 ZMD,3,200,200/5,1.0,DLMS/COSEM over GSM,2023-10-28
+UT-013,Lecture hall LH-3,90000113,46489667868,Teaching block,yes,Sub-meter,active,Teaching block,"Lecture hall, lighting, projector and air-conditioning",SN51299996,Conlog,BEC23,3,200,200/5,0.5S,STS pulse output + gateway,2019-12-15
+UT-014,Lecture hall LH-4,90000114,44608698330,Teaching block,yes,Sub-meter,active,Teaching block,"Lecture hall, lighting, projector and air-conditioning",SN99508871,Landis+Gyr,E650 ZMD,3,200,200/5,2.0,DLMS/COSEM over GSM,2024-04-20
+UT-015,Lecture hall LH-5,90000115,42241417136,Teaching block,yes,Sub-meter,active,Teaching block,"Lecture hall, lighting, projector and air-conditioning",SN73527958,Itron,ACE6000,3,200,200/5,0.5S,DLMS/COSEM over GSM,2019-11-26
+UT-016,Computer laboratory 1,90000116,44291181424,Level 2,yes,Sub-meter,active,Level 2,Computer laboratory,SN47283447,Itron,ACE6000,3,100,100/5,2.0,DLMS/COSEM over GSM,2021-06-08
+UT-017,Computer laboratory 2,90000117,48931016284,Level 2,yes,Sub-meter,active,Level 2,Computer laboratory,SN95334183,Landis+Gyr,E650 ZMD,3,100,100/5,0.5S,DLMS/COSEM over GSM,2020-04-16
+UT-018,Computer laboratory 3,90000118,45114760733,Level 2,yes,Sub-meter,active,Level 2,Computer laboratory,SN96830793,Itron,ACE6000,3,100,100/5,2.0,DLMS/COSEM over GSM,2020-05-10
+UT-019,Server room 1,90000119,41002340482,Basement,yes,Dedicated meter,active,Basement,Server room and its cooling,SN43526189,Hexing,HXE310,3,200,200/5,1.0,Modbus RTU via gateway,2019-07-07
+UT-020,Passenger lift bank 1,90000120,44909588191,Core,yes,Plant meter,active,Core,"Passenger lifts, motor and controls",SN66306743,Conlog,BEC23,3,100,100/5,0.5S,STS pulse output + gateway,2023-03-12
+UT-021,Passenger lift bank 2,90000121,47001892043,Core,yes,Plant meter,active,Core,"Passenger lifts, motor and controls",SN60277022,Itron,ACE6000,3,200,200/5,1.0,DLMS/COSEM over GSM,2022-08-15
+UT-022,Passenger lift bank 3,90000122,43703488257,Core,yes,Plant meter,active,Core,"Passenger lifts, motor and controls",SN53802831,Conlog,BEC23,3,100,100/5,2.0,STS pulse output + gateway,2023-08-06
+UT-023,Chiller / AHU plant 1,90000123,46453644632,Roof plant room,yes,Plant meter,active,Roof plant room,"Chillers, pumps and air-handling units",SN72187021,Hexing,HXE310,3,600,600/5,0.5S,Modbus RTU via gateway,2020-10-07
+UT-024,Chiller / AHU plant 2,90000124,42428444401,Roof plant room,yes,Plant meter,active,Roof plant room,"Chillers, pumps and air-handling units",SN74673285,Itron,ACE6000,3,400,400/5,0.5S,DLMS/COSEM over GSM,2022-03-10
+UT-025,Chiller / AHU plant 3,90000125,41506770417,Roof plant room,yes,Plant meter,active,Roof plant room,"Chillers, pumps and air-handling units",SN97584833,Schneider Electric,PM5560,3,600,600/5,0.5S,Modbus TCP,2023-10-21
+UT-026,Water booster pumps 1,90000126,41433990593,Basement,yes,Plant meter,active,Basement,Water booster and transfer pumps,SN49145887,Hexing,HXE310,3,100,100/5,0.5S,Modbus RTU via gateway,2022-01-12
+UT-027,Common-area and parking lighting 1,90000127,48718148638,Whole building,yes,Lighting meter,active,Whole building,"Corridors, car park and external lighting",SN93170317,Conlog,BEC23,3,100,100/5,2.0,STS pulse output + gateway,2023-08-24
+UT-028,Cafeteria and kitchen 1,90000128,43402154336,Ground floor,yes,Tenant meter,active,Ground floor,"Kitchen, cold room and dining area",SN56453813,Itron,ACE6000,3,100,100/5,0.5S,DLMS/COSEM over GSM,2021-10-02
+UT-029,Library reading room 1,90000129,45857466635,Level 3-4,yes,Sub-meter,active,Level 3-4,"Reading rooms, public computers and cooling",SN58768873,Schneider Electric,PM5560,3,200,200/5,1.0,Modbus TCP,2021-09-23
+UT-030,Security and CCTV room 1,90000130,45795365311,Ground floor,yes,Sub-meter,active,Ground floor,"CCTV, access control and control room",SN95436715,Itron,ACE6000,1,60,direct,0.5S,DLMS/COSEM over GSM,2019-09-09

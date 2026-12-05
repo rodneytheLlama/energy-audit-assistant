@@ -1,0 +1,81 @@
+{% extends "base.html" %}{% block title %}Home{% endblock %}{% block content %}
+{# PAGE: the welcome dashboard people land on after the front page. Cards follow the inspiration image: a dark status card, an orange load card
+   with stick bars, big light numbers, a gauge, fill boxes and a tick progress bar. Every figure comes from stored results; nothing is invented here. #}
+<div class="hello">
+  <div>
+    <h1>{{ d.greeting }}, {{ first }}.</h1>
+    {% if d.has_data %}<p>The newest day with data is <strong>{{ d.day_label }}</strong>. Here is where the building stands and what needs a look.</p>
+    {% else %}<p>No meter data has been loaded yet. Upload a smart-meter file on the <a href="{{ url_for('data') }}">Data</a> page to begin.</p>{% endif %}
+  </div>
+  <div class="when">{{ d.today }}<br>{{ brand }}</div>
+</div>
+
+{% if d.has_data %}
+{% set r = d.day_row %}
+<div class="dgrid">
+  <section class="dc char c4" aria-labelledby="h-status">
+    <div class="top2"><h2 id="h-status">System status</h2><span class="unit">{{ d.day_label }}</span></div>
+    <div class="big">{{ r.total_kwh|num(0) }}<small>kWh</small></div>
+    <p class="muted small">Energy used by the building on {{ d.day_label }}{% if r.vs_baseline_pct is not none %}, {{ r.vs_baseline_pct|signed(0) }}% against a typical {{ r.day_type }}{% endif %}.</p>
+    <dl class="kv">
+      <div><dt>Peak demand</dt><dd>{{ r.peak_kw|num(0) }} kW at {{ r.peak_time_local }}</dd></div>
+      <div><dt>Data coverage</dt><dd>{{ r.coverage_pct|num(0) }}%</dd></div>
+      <div><dt>Open flags</dt><dd>{{ (d.anoms.c or 0) + (d.anoms.w or 0) }} <small class="muted">({{ d.anoms.c or 0 }} critical)</small></dd></div>
+      <div><dt>Meter health</dt><dd>{% if d.meters.faulty or d.meters.suspect %}{{ d.meters.faulty }} faulty, {{ d.meters.suspect }} to check{% else %}All {{ d.meters.total }} look fine{% endif %}</dd></div>
+    </dl>
+    <p class="small"><a href="{{ url_for('home') }}">Read the daily report</a>{% if can('faults.view') %} · <a href="{{ url_for('meter_health') }}">Meter health</a>{% endif %}</p>
+  </section>
+
+  <section class="dc orange c8" aria-labelledby="h-load">
+    <div class="top2"><h2 id="h-load">Building load through {{ d.day_label }}</h2><span class="unit">kW, every 30 minutes</span></div>
+    {{ charts.stick_bars(d.load['values'], d.load['labels'], 'kW', 'Building load through ' ~ d.day_label) }}
+    <div class="top2"><span class="unit">00:00</span><span class="unit">12:00</span><span class="unit">24:00</span></div>
+  </section>
+
+  <section class="dc c4" aria-labelledby="h-now">
+    <div class="top2"><h2 id="h-now">{% if d.live %}Right now{% else %}Peak of the day{% endif %}</h2>
+      {% if d.live %}<span class="unit"><span class="live-dot{% if d.live_age_s and d.live_age_s > 120 %} off{% endif %}"></span>{% if d.live.simulated %}simulated feed{% else %}live{% endif %}</span>{% endif %}</div>
+    {{ charts.gauge(d.live.kw if d.live else r.peak_kw, d.peak_scale, 'kW', 'Building power') }}
+    <p class="muted small">{% if d.live %}{{ d.live.reporting }} of {{ d.live.meters }} meters reporting.{% if d.live_age_s is not none %} Last reading {{ d.live_age_s }} s ago.{% endif %} <a href="{{ url_for('live_page') }}">Open live view</a>{% else %}Highest 30-minute demand on {{ d.day_label }}. No live feed is connected, so this is from the day's file.{% endif %}</p>
+  </section>
+
+  <section class="dc c4" aria-labelledby="h-month">
+    <div class="top2"><h2 id="h-month">{{ d.month.label }} so far</h2><span class="unit">{{ d.month.days }} of {{ d.month.of_days }} days</span></div>
+    <div class="big">{{ d.month.used|num(0) }}<small>kWh</small></div>
+    {% if d.month.pct is not none %}{{ charts.tick_progress(d.month.pct) }}
+    <p class="small">{{ d.month.pct|num(0) }}% of the {{ d.month.ref_name }} ({{ d.month.ref|num(0) }} kWh).{% if d.month.projected %} At this pace the month ends near {{ d.month.projected|num(0) }} kWh.{% endif %}</p>
+    {% else %}<p class="muted small">Set a monthly target in Settings (energy.monthly_target_kwh) to see progress against it.</p>{% endif %}
+    {% if can('reports.view') %}<p class="small"><a href="{{ url_for('reports_page', kind='month') }}">Monthly report</a> · <a href="{{ url_for('reports_page') }}">Weekly report</a></p>{% endif %}
+  </section>
+
+  <section class="dc char c4" aria-labelledby="h-split">
+    <div class="top2"><h2 id="h-split">Where the power goes</h2><span class="unit">estimate</span></div>
+    {% if d.categories %}{{ charts.fill_boxes(d.categories) }}
+    <p class="muted small">Share of estimated weekday energy by kind of equipment. <a href="{{ url_for('equipment_page') }}">See every item</a></p>
+    {% else %}<p class="muted">No equipment has been itemised yet. <a href="{{ url_for('equipment_page') }}">Add equipment</a>.</p>{% endif %}
+  </section>
+
+  <section class="dc c8" aria-labelledby="h-adv">
+    <div class="top2"><h2 id="h-adv">Best next step</h2>{% if d.rec_count %}<span class="unit">{{ d.rec_count }} recommendations</span>{% endif %}</div>
+    {% if d.top_rec %}
+      <div class="mid">{{ d.top_rec.title }}</div>
+      <p>{{ d.top_rec.finding }}</p>
+      <p class="advice-line">Possible saving about <strong>{{ d.top_rec.kwh_month|num(0) }} kWh</strong> a month (KES {{ d.top_rec.kes_month|num(0) }}) · effort: {{ d.top_rec.effort|lower }}. All {{ d.rec_count }} together: about KES {{ d.saving_kes|num(0) }} a month.</p>
+      <p class="small"><a href="{{ url_for('analytics') }}">See all recommendations and the assumptions behind them</a></p>
+    {% else %}<p class="muted">Advice appears once equipment is itemised and a few weeks of readings are loaded.</p>{% endif %}
+  </section>
+
+  <section class="dc c4" aria-labelledby="h-go">
+    <h2 id="h-go">Go to</h2>
+    <nav class="quick" aria-label="Quick links">
+      {% if can('anomalies.view') %}<a href="{{ url_for('anomalies') }}">Anomalies<span>Flags to review</span></a>{% endif %}
+      {% if can('faults.view') %}<a href="{{ url_for('meter_health') }}">Meter health<span>Faulty meters</span></a>{% endif %}
+      {% if can('analytics.view') %}<a href="{{ url_for('analytics') }}">Analytics<span>Who uses what, and when</span></a>{% endif %}
+      {% if can('data.upload') %}<a href="{{ url_for('data') }}">Add data<span>Upload meter files</span></a>{% endif %}
+    </nav>
+  </section>
+</div>
+{% else %}
+<div class="dc"><h2>Getting started</h2><ol><li>Open <a href="{{ url_for('data') }}">Data</a> and upload the smart-meter CSV files.</li><li>Register meters and equipment under Meters and Equipment.</li><li>Return here for the day's picture.</li></ol></div>
+{% endif %}
+{% endblock %}

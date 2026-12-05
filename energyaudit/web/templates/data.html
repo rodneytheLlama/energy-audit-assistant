@@ -12,6 +12,16 @@
     <button class="btn primary">Upload</button>
   </form>
 </section>{% endif %}
+{% if can('data.upload') %}
+<section class="panel" aria-labelledby="tl-h"><h2 id="tl-h">Upload electrical measurements</h2>
+  <p class="muted small">For voltage, current, power factor, frequency and other quantities, at any spacing, for meters or monitored equipment. This is separate from the energy files above and never changes the daily figures.</p>
+  <form method="post" action="{{ url_for('telemetry_upload') }}" enctype="multipart/form-data" class="stack">{{ csrf() }}
+    <label>CSV files<input type="file" name="files" accept=".csv,text/csv,.txt" multiple required></label>
+    <p class="hint">Needs a time column (<code>timestamp</code>), a source column (<code>meter_id</code> or <code>equipment_id</code>) and one column for each quantity, such as <code>kw</code>, <code>voltage_v</code>, <code>current_a</code>, <code>power_factor</code>. Values outside the valid range are refused and reported.</p>
+    <label class="check"><input type="checkbox" name="dry" value="1"> Check only: show what would happen without saving</label>
+    <button class="btn primary">Upload measurements</button>
+  </form>
+</section>{% endif %}
 <h2>Recent uploads</h2>
 {% if not imports %}<p class="muted">Nothing uploaded yet.</p>{% else %}
 <div class="table-wrap"><table><thead><tr><th>#</th><th>File</th><th>When</th><th>By</th><th class="r">Rows</th><th class="r">Stored</th><th class="r">Rejected</th><th>Result</th></tr></thead><tbody>

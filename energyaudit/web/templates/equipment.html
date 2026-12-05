@@ -1,0 +1,45 @@
+{% extends "base.html" %}{% from "_m.html" import csrf with context %}{% block title %}Equipment{% endblock %}{% block content %}
+{# PAGE: itemised equipment register: bulbs, computers, printers, lifts and so on. Power per item is an ESTIMATE from nameplate watts, quantity and pattern of use, unless the item has its own measuring channel. #}
+<h1>Equipment</h1>
+<p class="lede">{{ totals['items'] }} kinds of equipment ({{ totals['units']|num(0) }} units) are itemised for {{ brand }}, with {{ totals['kw']|num(0) }} kW installed. They explain an estimated {{ totals['kwh']|num(0) }} kWh on a weekday. Pick an item to see how much power it uses through the day.
+  <span class="badge-est">estimate</span> means nameplate watts × quantity × pattern of use. <span class="badge-meas">measured</span> means the item has its own metering channel ({{ totals['monitored'] }} do).</p>
+
+<div class="two">
+  <section class="panel"><h2>Energy by kind of equipment</h2>{{ bars }}</section>
+  <section class="panel"><h2>Find equipment</h2>
+    <form method="get" class="filters"><label>Search<input type="search" name="q" value="{{ q }}" placeholder="name, area, ID"></label>
+      <label>Category<select name="category"><option value="">All</option>{% for c in categories %}<option{% if cat == c %} selected{% endif %}>{{ c }}</option>{% endfor %}</select></label>
+      <label>Meter<select name="meter"><option value="">All</option>{% for m in meters %}<option value="{{ m.meter_id }}"{% if meter == m.meter_id %} selected{% endif %}>{{ m.meter_id }} · {{ m.label[:28] }}</option>{% endfor %}</select></label>
+      <button class="btn small">Filter</button>{% if q or cat or meter %}<a href="{{ url_for('equipment_page') }}">Show all</a>{% endif %}</form>
+    <p class="muted small">{{ n_items }} item{{ '' if n_items == 1 else 's' }} match{{ 'es' if n_items == 1 else '' }}{% if n_items > items|length %}; the first {{ items|length }} are shown{% endif %}.</p>
+  </section>
+</div>
+
+<div class="table-wrap"><table class="compact"><thead><tr><th>Item</th><th>Category</th><th>Meter</th><th>Area</th><th class="r">Qty</th><th class="r">W each</th><th class="r">Installed kW</th><th class="r">kWh / weekday</th><th>Basis</th></tr></thead><tbody>
+{% for i in items %}<tr><td><a href="{{ url_for('equipment_detail', eid=i.equipment_id) }}">{{ i.name }}</a></td><td>{{ i.category }}</td><td class="num">{% if i.meter_id %}<a href="{{ url_for('meter_detail', mid=i.meter_id) }}">{{ i.meter_id }}</a>{% else %}–{% endif %}</td><td>{{ i.area or '–' }}</td>
+<td class="r num">{{ i.qty }}</td><td class="r num">{{ i.rated_w|num(0) }}</td><td class="r num">{{ i.installed_kw|num(2) }}</td><td class="r num">{{ i.wk_kwh|num(1) }}</td><td>{% if i.monitored %}<span class="badge-meas">measured</span>{% else %}<span class="badge-est">estimate</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="9" class="muted">No equipment matches.</td></tr>{% endfor %}</tbody></table></div>
+
+{% if can('equipment.edit') %}
+<section class="panel" id="add"><h2>Add equipment</h2>
+  <form method="post" action="{{ url_for('equipment_add') }}">{{ csrf() }}
+    <div class="fgrid">
+      <label>Equipment ID<input name="equipment_id" required maxlength="40" placeholder="EQ-0501"></label>
+      <label class="wide">Name<input name="name" required maxlength="120" placeholder="LED panel 600x600, 36 W"></label>
+      <label>Category<select name="category">{% for c in categories %}<option>{{ c }}</option>{% endfor %}</select></label>
+      <label>Meter<select name="meter_id"><option value="">None</option>{% for m in meters %}<option value="{{ m.meter_id }}">{{ m.meter_id }} · {{ m.label[:28] }}</option>{% endfor %}</select></label>
+      <label>Area<input name="area" maxlength="80" placeholder="Level 5 open office"></label>
+      <label>Quantity<input name="qty" type="number" min="1" value="1"></label>
+      <label>Running power, one unit (W)<input name="rated_w" type="number" min="0.1" step="any" required></label>
+      <label>Standby power, one unit (W)<input name="standby_w" type="number" min="0" step="any" value="0"></label>
+      <label>Pattern of use<select name="profile">{% for k, v in profiles.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+      <label>Voltage (V)<input name="voltage_v" inputmode="decimal" placeholder="230"></label>
+      <label>Power factor<input name="power_factor" inputmode="decimal" placeholder="0.9"></label>
+      <label class="check"><input type="checkbox" name="monitored" value="1"> Has its own metering channel</label>
+    </div><button class="btn primary">Add equipment</button></form>
+  <details class="why"><summary>Add many from a CSV list</summary>
+    <form method="post" action="{{ url_for('equipment_import') }}" enctype="multipart/form-data" class="filters">{{ csrf() }}
+      <label>CSV file<input type="file" name="file" accept=".csv,text/csv" required><span class="hint">Columns: equipment_id, name, category, meter_id, area, qty, rated_w, standby_w, profile (voltage_v, power_factor, monitored optional). Existing IDs are updated.</span></label>
+      <button class="btn">Read list</button></form></details>
+</section>{% endif %}
+{% endblock %}

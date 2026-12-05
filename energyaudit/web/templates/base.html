@@ -7,6 +7,7 @@
 <title>{% block title %}{{ title|default('Daily report') }}{% endblock %} · Energy Audit</title>
 <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
 <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='ui.css') }}">
 <script src="{{ url_for('static', filename='theme.js') }}"></script>
 </head>
 <body>
@@ -19,12 +20,7 @@
     <a class="brand" href="{{ url_for('landing') }}"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z" fill="currentColor"/></svg><span>Energy Audit</span></a>
     {% if user %}
     <nav aria-label="Main">
-      {% if can('dashboard.view') %}{{ nav('home', 'Report', ['home','day_view']) }}{{ nav('history', 'History') }}{% endif %}
-      {% if can('anomalies.view') %}{{ nav('anomalies', 'Anomalies') }}{% endif %}
-      {% if can('bills.view') %}{{ nav('bills_page', 'Bills', ['bills_page','bills_upload']) }}{% endif %}
-      {% if can('data.view') %}{{ nav('data', 'Data', ['data','import_detail','quality','import_result']) }}{% endif %}
-      {% if can('meters.view') %}{{ nav('meters', 'Meters', ['meters','meter_remove']) }}{% endif %}
-      {% if can('admin.system') or can('admin.users') or can('admin.roles') or can('admin.settings') or can('admin.audit') %}{{ nav('admin_home', 'Admin', ['admin_home','admin_users','admin_roles','admin_settings','admin_audit','admin_guide','settings_reference']) }}{% endif %}
+      {% for t in navx.top %}<a href="{{ t.url }}"{% if t.current %} aria-current="page"{% endif %}>{{ t.label }}</a>{% endfor %}
     </nav>
     <div class="who">
       {% if can('dashboard.view') %}<a href="{{ url_for('help_page') }}">Help</a>{% endif %}
@@ -36,9 +32,16 @@
     {% block corner %}{% endblock %}
   </div>
 </header>
+{% if user and navx %}
+<div class="wrap pagebar">
+  {% if navx.tabs %}<nav class="subnav" aria-label="{{ (navx.top|selectattr('current')|first).label if (navx.top|selectattr('current')|list) else 'Section' }} pages">{% for t in navx.tabs %}<a href="{{ t.url }}"{% if t.current %} aria-current="page"{% endif %}>{{ t.label }}</a>{% endfor %}</nav>{% endif %}
+  {% if navx.back %}<div class="trail"><a class="backlink" href="{{ navx.back.url }}" data-back><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Back</a>
+    {% if navx.back.crumbs %}<ol class="crumbs" aria-label="You are here">{% for c in navx.back.crumbs %}<li>{% if c.url %}<a href="{{ c.url }}">{{ c.label }}</a>{% else %}<span aria-current="page">{{ c.label }}</span>{% endif %}</li>{% endfor %}</ol>{% endif %}</div>{% endif %}
+</div>
+{% endif %}
 <main id="main" class="wrap">
   {% with msgs = get_flashed_messages(with_categories=true) %}{% if msgs %}
-  <div class="flashes" role="status">{% for cat, m in msgs %}<p class="flash {{ cat }}">{{ m }}</p>{% endfor %}</div>
+  <div class="flashes" role="status">{% for cat, m in msgs %}{% if cat == 'key' %}<p class="keybox">{{ m[4:] }}</p>{% else %}<p class="flash {{ cat }}">{{ m }}</p>{% endif %}{% endfor %}</div>
   {% endif %}{% endwith %}
   {% block content %}{% endblock %}
 </main>

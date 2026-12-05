@@ -14,7 +14,7 @@ from typing import Any
 from .settings import SPEC_BY_KEY, SettingError, Settings, coerce, load_settings
 
 # Stored in the meta table so a future version of the program can tell how old a database file is.
-SCHEMA_VERSION = 2          # 2 = KPLC accounts on meters, the bills table, and imports.kind (older databases are upgraded automatically)
+SCHEMA_VERSION = 3          # 3 = meter register details, equipment, measurements, live samples, meter faults, API tokens (older databases are upgraded automatically)
 
 # ---- Step 1: the schema (the list of shelves in the pantry) ----
 # Tables, in the order they appear below:
@@ -43,7 +43,14 @@ CREATE TABLE IF NOT EXISTS meters(
   created_at TEXT NOT NULL,
   kplc_account TEXT,              -- the Kenya Power and Lighting Company account this meter is billed under
   meter_no TEXT,                  -- the number printed on the physical meter (as it appears on the KPLC bill)
-  location TEXT                   -- free text: floor, wing or plant room
+  location TEXT,                  -- free text: floor, wing or plant room
+  meter_type TEXT,                -- main incomer | sub-meter | tenant | plant | lighting | other
+  status TEXT NOT NULL DEFAULT 'active',   -- active | maintenance | faulty | decommissioned
+  floor TEXT, area_served TEXT,   -- where it is and what it monitors
+  serial_no TEXT, manufacturer TEXT, model TEXT,
+  phases INTEGER NOT NULL DEFAULT 3,
+  rated_voltage_v REAL, rated_current_a REAL, ct_ratio TEXT, accuracy_class TEXT,
+  comms TEXT, install_date TEXT, last_calibrated TEXT, notes TEXT
 );
 
 CREATE TABLE IF NOT EXISTS imports(
@@ -172,6 +179,62 @@ CREATE TABLE IF NOT EXISTS summaries(
 );
 CREATE INDEX IF NOT EXISTS ix_summaries_day ON summaries(day, id);
 
+-- The electrical quantities the system understands (voltage, current, ...). A row here is all it takes to accept a new one.
+CREATE TABLE IF NOT EXISTS parameters(
+  key TEXT PRIMARY KEY, label TEXT NOT NULL, unit TEXT NOT NULL,
+  decimals INTEGER NOT NULL DEFAULT 1, min_value REAL, max_value REAL,
+  enabled INTEGER NOT NULL DEFAULT 1, builtin INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 100,
+  description TEXT NOT NULL DEFAULT ''
+);
+
+-- Itemised equipment: lamps, computers, printers, lifts ... One row per kind of item in one place; qty says how many.
+CREATE TABLE IF NOT EXISTS equipment(
+  equipment_id TEXT PRIMARY KEY,
+  name TEXT NOT NULL, category TEXT NOT NULL,
+  meter_id TEXT REFERENCES meters(meter_id) ON DELETE SET NULL,
+  area TEXT, qty INTEGER NOT NULL DEFAULT 1,
+  rated_w REAL NOT NULL,            -- typical running power of ONE unit
+  standby_w REAL NOT NULL DEFAULT 0,
+  profile TEXT NOT NULL DEFAULT 'office',   -- the daily pattern of use (see equipment.PROFILES)
+  voltage_v REAL, phases INTEGER NOT NULL DEFAULT 1, power_factor REAL,
+  monitored INTEGER NOT NULL DEFAULT 0,     -- 1 = has its own measuring channel (smart plug or sub-circuit meter)
+  notes TEXT, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_equipment_meter ON equipment(meter_id);
+
+-- Stored electrical measurements at any spacing, for meters (meter_id) and monitored equipment (equipment_id).
+CREATE TABLE IF NOT EXISTS measurements(
+  source TEXT NOT NULL, param TEXT NOT NULL, ts_utc TEXT NOT NULL, value REAL NOT NULL,
+  PRIMARY KEY(source, param, ts_utc)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ix_meas_ts ON measurements(ts_utc);
+
+-- Raw samples from the live feed. Kept for a few hours only, then replaced by interval averages in 'measurements'.
+CREATE TABLE IF NOT EXISTS live_samples(
+  source TEXT NOT NULL, param TEXT NOT NULL, ts_utc TEXT NOT NULL, value REAL NOT NULL, origin TEXT NOT NULL DEFAULT 'device',
+  PRIMARY KEY(source, param, ts_utc)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ix_live_ts ON live_samples(ts_utc);
+
+-- One row per suspected meter fault. Re-checking updates the same row; a fault that no longer shows up is marked 'cleared'.
+CREATE TABLE IF NOT EXISTS meter_faults(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  meter_id TEXT NOT NULL REFERENCES meters(meter_id) ON DELETE CASCADE,
+  check_id TEXT NOT NULL, severity TEXT NOT NULL,          -- warning | critical
+  message TEXT NOT NULL, evidence TEXT NOT NULL DEFAULT '{}',
+  first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, last_day TEXT,
+  status TEXT NOT NULL DEFAULT 'open',                      -- open | acknowledged | cleared
+  ack_by TEXT, ack_at TEXT, ack_note TEXT, cleared_at TEXT,
+  UNIQUE(meter_id, check_id)
+);
+
+-- Keys for devices that post readings to /api/v1/readings. Only a hash of the key is stored.
+CREATE TABLE IF NOT EXISTS api_tokens(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, prefix TEXT NOT NULL,
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL, last_used TEXT, active INTEGER NOT NULL DEFAULT 1
+);
+
 CREATE TABLE IF NOT EXISTS roles(
   name TEXT PRIMARY KEY,
   label TEXT NOT NULL,
@@ -245,6 +308,12 @@ def _upgrade(conn: sqlite3.Connection) -> None:
     for col in ("kplc_account", "meter_no", "location"):
         if col not in cols("meters"):
             conn.execute(f"ALTER TABLE meters ADD COLUMN {col} TEXT")
+    for col, ddl in (("meter_type", "TEXT"), ("status", "TEXT NOT NULL DEFAULT 'active'"), ("floor", "TEXT"), ("area_served", "TEXT"),
+                     ("serial_no", "TEXT"), ("manufacturer", "TEXT"), ("model", "TEXT"), ("phases", "INTEGER NOT NULL DEFAULT 3"),
+                     ("rated_voltage_v", "REAL"), ("rated_current_a", "REAL"), ("ct_ratio", "TEXT"), ("accuracy_class", "TEXT"),
+                     ("comms", "TEXT"), ("install_date", "TEXT"), ("last_calibrated", "TEXT"), ("notes", "TEXT")):
+        if col not in cols("meters"):
+            conn.execute(f"ALTER TABLE meters ADD COLUMN {col} {ddl}")
     if "kind" not in cols("imports"):
         conn.execute("ALTER TABLE imports ADD COLUMN kind TEXT NOT NULL DEFAULT 'readings'")
     # One KPLC account belongs to exactly one meter here (the 'each meter has its own account' rule). Created after the
@@ -269,6 +338,10 @@ def init_db(conn: sqlite3.Connection) -> None:
     elif old is not None and int(old["value"]) < 2:
         # Upgrading from version 1: give the built-in roles the new keys (bills, add/remove meters) they hold by default.
         grant_new_defaults(conn, ["meters.add", "meters.remove", "bills.view", "bills.upload"])
+    if old is not None and int(old["value"]) < 3:
+        grant_new_defaults(conn, ["faults.view", "faults.manage", "equipment.view", "equipment.edit", "analytics.view", "reports.view", "live.view"])
+    from .telemetry import seed_parameters
+    seed_parameters(conn)
 
 
 # ---- Step 4: audit trail and shared context ----

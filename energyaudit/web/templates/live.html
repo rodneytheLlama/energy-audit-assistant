@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% block title %}Live{% endblock %}{% block content %}
+{# PAGE: live readings. The page asks the server for new numbers every few seconds (ui.js) and replaces the figures in place. Without JavaScript it still shows the latest stored values. #}
+<h1>Live readings</h1>
+<p class="lede">Latest electrical measurements as they arrive, in addition to the daily CSV files. {% if stats.n %}{{ stats.n|num(0) }} raw samples are held, newest {{ stats.last|stamp }}{% if stats.origin == 'simulator' %} (from the built-in simulator){% endif %}.{% else %}No live samples have arrived. Start the simulator (<code>python -m energyaudit serve --simulate</code>) or connect a gateway: <a href="{{ url_for('admin_live') if can('admin.live') else url_for('help_page') }}">how</a>.{% endif %}</p>
+{% if bl %}<section class="dc char"><div class="top2"><h2>Whole building</h2><span class="unit"><span class="live-dot"></span>{{ 'simulated' if bl.simulated else 'live' }}</span></div><div class="big" id="bl-kw" data-live-building>{{ bl.kw|num(0) }}<small>kW</small></div><p class="muted small" id="bl-note">{{ bl.reporting }} of {{ bl.meters }} meters reporting.</p></section>{% endif %}
+<form method="get" class="filters"><label>Source<select name="source" data-autosubmit>{% for s in sources %}<option value="{{ s.id }}"{% if s.id == source %} selected{% endif %}>{{ s.kind }}: {{ s.id }} · {{ s.name[:32] }}</option>{% endfor %}</select></label><button class="btn small">Show</button></form>
+{% if source %}
+<section class="panel" id="live-root" data-source="{{ source }}" data-snapshot="{{ url_for('live_snapshot') }}" data-charts="{{ url_for('live_charts') }}">
+  <h2>{{ source }}</h2>
+  <div class="latest" id="tiles">{% for k, p in params.items() %}<div data-param="{{ k }}"><span>{{ p.label }}</span><b><span class="v">–</span> <small>{{ p.unit }}</small></b><span class="tag age">no reading</span></div>{% endfor %}</div>
+  <div id="charts" class="livegrid">{% include "_live_charts.html" %}</div>
+</section>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='ui.js') }}"></script>{% endblock %}

@@ -1,0 +1,18 @@
+{# Health badge for a meter: always an icon AND a word, never colour alone. #}
+{% macro hp(state) -%}
+{%- if state == 'faulty' -%}<span class="hp faulty"><svg width="12" height="12" viewBox="-6 -6 12 12" aria-hidden="true"><path d="M0,-5.5 l5.5,5.5 l-5.5,5.5 l-5.5,-5.5 z"/></svg>Faulty</span>
+{%- elif state == 'suspect' -%}<span class="hp suspect"><svg width="12" height="12" viewBox="-6 -6 12 12" aria-hidden="true"><path d="M0,-5.5 l6,10.5 l-12,0 z"/></svg>Check</span>
+{%- elif state == 'maintenance' -%}<span class="hp maintenance"><svg width="12" height="12" viewBox="-6 -6 12 12" aria-hidden="true"><rect x="-5" y="-5" width="10" height="10" rx="2"/></svg>Maintenance</span>
+{%- else -%}<span class="hp ok"><svg width="12" height="12" viewBox="-6 -6 12 12" aria-hidden="true"><circle r="5"/></svg>Healthy</span>{%- endif -%}
+{%- endmacro %}
+{% macro faultcard(f, back, mid) -%}
+<li class="fault {{ f.severity }}">
+  <h3>{{ f.title }} {% if f.status == 'acknowledged' %}<span class="count">reviewed by {{ f.ack_by }}</span>{% endif %}</h3>
+  <p>{{ f.message }}</p>
+  {% if f.action %}<p><strong>What to do:</strong> {{ f.action }}</p>{% endif %}
+  <p class="ev">First seen {{ f.first_seen|stamp }} · last seen {{ f.last_seen|stamp }}{% if f.ack_note %} · note: {{ f.ack_note }}{% endif %}</p>
+  {% if can('faults.manage') and f.status == 'open' %}
+  <form method="post" action="{{ url_for('fault_ack', fid=f.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ back }}"><input name="note" maxlength="300" placeholder="Note, e.g. technician booked" aria-label="Note for {{ f.title }} on {{ mid }}"><button class="btn small">Mark reviewed</button></form>
+  {% endif %}
+</li>
+{%- endmacro %}

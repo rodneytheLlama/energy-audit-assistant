@@ -17,3 +17,11 @@
 document.querySelectorAll('select[data-autosubmit]').forEach(function (sel) {
   sel.addEventListener('change', function () { if (sel.form) sel.form.submit(); });
 });
+
+// "Back" goes to the page the person came from (if that was this site); with no earlier page it follows the link, which names a sensible parent.
+document.querySelectorAll('a[data-back]').forEach(function (a) {
+  a.addEventListener('click', function (e) {
+    var ref = document.referrer || '';
+    if (window.history.length > 1 && ref.indexOf(window.location.origin) === 0 && ref !== window.location.href) { e.preventDefault(); window.history.back(); }
+  });
+});

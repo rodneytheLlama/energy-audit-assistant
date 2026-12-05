@@ -33,7 +33,7 @@ To try the system with synthetic data first:
 python -m energyaudit demo --users
 ```
 
-This writes the University of Nairobi Towers sample (100 meters, 8 monthly KPLC bill files, 60 days of half-hourly readings, planted faults listed in `ground_truth_uon.json`) to `sample_data/uon_towers/`. For the small three-meter set used by tests, run `python -m energyaudit demo --scenario science`. It writes the data, imports it and creates `admin`, `analyst` and `viewer` accounts with random passwords printed once. **Delete the demo users and the demo database before real use.**
+This writes the University of Nairobi Towers sample (30 meters, 8 monthly KPLC bill files, 60 days of half-hourly readings, planted faults listed in `ground_truth_uon.json`) to `sample_data/uon_towers/`. For the small three-meter set used by tests, run `python -m energyaudit demo --scenario science`. It writes the data, imports it and creates `admin`, `analyst` and `viewer` accounts with random passwords printed once. **Delete the demo users and the demo database before real use.**
 
 ## 3. Run
 
