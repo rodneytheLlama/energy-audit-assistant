@@ -211,15 +211,15 @@ def gauge(value: float | None, vmax: float, unit: str = "kW", label: str = "") -
     x1, y1 = pt(1, r)
     xe, ye = pt(frac, r)
     track = f'M{x0:.1f},{y0:.1f} A{r},{r} 0 0 1 {x1:.1f},{y1:.1f}'
-    arc = f'M{x0:.1f},{y0:.1f} A{r},{r} 0 0 1 {xe:.1f},{ye:.1f}' if frac > 0.003 else ""   # a half-circle never needs the large-arc flag
+    arc = f'M{x0:.1f},{y0:.1f} A{r},{r} 0 0 1 {xe:.1f},{ye:.1f}' if frac > 0.003 else f'M{x0:.1f},{y0:.1f} L{x0:.1f},{y0:.1f}'   # a half-circle never needs the large-arc flag; the arc path always exists so the dashboard script can animate it
     ticks = "".join(f'<line class="g-tick" x1="{pt(i / 10, r + 6)[0]:.1f}" y1="{pt(i / 10, r + 6)[1]:.1f}" x2="{pt(i / 10, r + 13)[0]:.1f}" y2="{pt(i / 10, r + 13)[1]:.1f}"/>' for i in range(11))
     nx, ny = pt(frac, r - 14)
-    arc_svg = f'<path class="g-arc" d="{arc}"/>' if arc else ""
+    arc_svg = f'<path class="g-arc" d="{arc}"/>'
     return Markup(f'<svg class="gauge" viewBox="0 0 {W} {H}" role="img" aria-label="{escape(label)}: {fmt.num(value, 0)} {unit} of a scale to {fmt.num(vmax, 0)}"><title>{escape(label)}: {fmt.num(value, 0)} {unit}</title>'
                   f'<path class="g-track" d="{track}"/>{arc_svg}{ticks}'
                   f'<line class="g-needle" x1="{cx}" y1="{cy}" x2="{nx:.1f}" y2="{ny:.1f}"/><circle class="g-hub" cx="{cx}" cy="{cy}" r="5"/>'
-                  f'<text class="g-val" x="{cx}" y="{cy + 44}" text-anchor="middle">{fmt.num(value, 0)}</text><text class="g-unit" x="{cx}" y="{cy + 64}" text-anchor="middle">{escape(unit)}</text>'
-                  f'<text class="g-end" x="{x0:.0f}" y="{cy + 18}" text-anchor="middle">0</text><text class="g-end" x="{x1:.0f}" y="{cy + 18}" text-anchor="middle">{fmt.num(vmax, 0)}</text></svg>')
+                  f'<text class="g-val" x="{cx}" y="{cy + 44}" text-anchor="middle" data-g="val">{fmt.num(value, 0)}</text><text class="g-unit" x="{cx}" y="{cy + 64}" text-anchor="middle">{escape(unit)}</text>'
+                  f'<text class="g-end" x="{x0:.0f}" y="{cy + 18}" text-anchor="middle">0</text><text class="g-end" x="{x1:.0f}" y="{cy + 18}" text-anchor="middle" data-g="max">{fmt.num(vmax, 0)}</text></svg>')
 
 
 # ---- Stick bars: many thin white bars on the orange card (the load through one day) ----
@@ -245,7 +245,7 @@ def fill_boxes(items: list[dict]) -> Markup:
     """items: [{label, pct, value_text}]. The fill height is pct of the tallest possible share (100)."""
     n = len(items)
     W, H, bw, gap = 100 * n, 150, 84, 16
-    parts = [f'<svg class="fillbox" viewBox="0 0 {max(W, 1)} {H + 34}" role="img" aria-label="Share of itemised energy by category">']
+    parts = [f'<svg class="fillbox" data-h="{H}" viewBox="0 0 {max(W, 1)} {H + 34}" role="img" aria-label="Share of itemised energy by category">']
     for i, it in enumerate(items):
         x = i * 100 + 8
         fh = max(4.0, H * min(100.0, it["pct"]) / 100.0)

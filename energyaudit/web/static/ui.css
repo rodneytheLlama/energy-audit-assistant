@@ -186,3 +186,46 @@ label { font-size: var(--t-small); } label.check { font-size: var(--t-body); }
 p { max-width: var(--measure); } .dc p, .panel table + p, td p, .note p, .scoreboard p, .faultlist p { max-width: none; }
 .pagebar { margin-bottom: 14px; } .note { max-width: none; }
 .dc .top2 .unit { white-space: nowrap; }
+
+/* ---- DAY NAVIGATION on the dashboard: one glass bar under the greeting (Oldest, Previous, Latest, Next, date picker, scrubber strip) ---- */
+[hidden] { display: none !important; }
+[data-t] { transition: opacity .14s ease; } [data-t].dn-swap { opacity: 0; }
+.daybar { background: var(--glass); border: 1px solid var(--glass-edge); border-radius: 24px; box-shadow: var(--shadow); padding: 14px 20px 12px; margin: 0 0 16px;
+          -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2); }
+.dn-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px 18px; }
+.dn-cur { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dn-dow { font-size: var(--t-small); color: var(--muted); }
+.dn-date { font-size: var(--t-stat); font-weight: 300; line-height: 1.1; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.dn-badge { align-self: flex-start; margin-top: 4px; font-size: var(--t-label); padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--ink2); }
+.dn-badge.is-latest { background: var(--accent); border-color: var(--accent); color: #1b1209; font-weight: 600; }
+.dn-btns { display: flex; gap: 8px; align-items: center; justify-content: center; }
+.dn-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 92px; padding: 9px 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+          font: 500 var(--t-small)/1.2 var(--sans); text-decoration: none; cursor: pointer; transition: transform .12s ease, background-color .15s ease, border-color .15s ease, box-shadow .15s ease; }
+.dn-btn:hover { border-color: var(--accent); transform: translateY(-1px); }
+.dn-btn:active { transform: translateY(0) scale(.97); }
+.dn-btn:focus-visible, .dn-range:focus-visible, #dn-input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.dn-btn.dn-latest { min-width: 112px; padding: 11px 24px; background: var(--accent); border-color: var(--accent); color: #1b1209; font-weight: 700; font-size: var(--t-body); box-shadow: 0 6px 18px rgba(242, 122, 33, .38); }
+.dn-btn.dn-latest.is-here { box-shadow: none; }
+.dn-btn[aria-disabled="true"] { opacity: .38; pointer-events: none; box-shadow: none; }
+.dn-btn.dn-latest[aria-disabled="true"] { opacity: .85; }
+.dn-pick { display: flex; gap: 8px; align-items: center; justify-content: flex-end; margin: 0; }
+.dn-pick label { font-size: var(--t-small); color: var(--muted); }
+.dn-pick input { padding: 7px 10px; border-radius: 12px; }
+.dn-scrub { position: relative; height: 46px; margin-top: 12px; }
+.dn-strip { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.dn-strip .sb { fill: var(--muted); opacity: .38; transition: opacity .2s ease, fill .2s ease; shape-rendering: crispEdges; }
+.dn-strip .sb.on { fill: var(--accent); opacity: 1; }
+.dn-range { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; background: transparent; border: 0; -webkit-appearance: none; appearance: none; cursor: ew-resize; }
+.dn-range::-webkit-slider-runnable-track { height: 46px; background: transparent; }
+.dn-range::-moz-range-track { height: 46px; background: transparent; }
+.dn-range::-webkit-slider-thumb { -webkit-appearance: none; width: 6px; height: 46px; border-radius: 3px; background: var(--ink); box-shadow: 0 0 0 2px var(--glass-edge); }
+.dn-range::-moz-range-thumb { width: 6px; height: 46px; border: 0; border-radius: 3px; background: var(--ink); }
+.dn-foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 6px; font-size: var(--t-label); color: var(--muted); }
+.stick { transition: stroke .15s ease; }
+@media (max-width: 860px) {
+  .dn-row { grid-template-columns: 1fr; }
+  .dn-btns { flex-wrap: wrap; } .dn-pick { justify-content: flex-start; }
+  .dn-btn { min-width: 0; padding: 9px 14px; } .dn-btn.dn-latest { order: 0; }
+  .dn-hint { display: none; }
+}
+@media print { .daybar .dn-btns, .daybar .dn-pick, .daybar .dn-scrub, .dn-foot .dn-hint { display: none; } }

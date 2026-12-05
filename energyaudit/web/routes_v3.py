@@ -21,9 +21,21 @@ def register(app, ctx, need, log, valid_day) -> None:
     @app.get("/home")
     @need("dashboard.view")
     def dashboard():
-        d = dash.build(g.conn, g.s)
+        d = dash.build(g.conn, g.s, day=request.args.get("day"))
         name = (g.user["display_name"] or g.user["username"]).split(" ")[0]
         return render_template("dashboard.html", d=d, first=name, charts=charts)
+
+    @app.get("/home/data")
+    @need("dashboard.view")
+    def dashboard_data():
+        """The figures behind the dashboard for one day, as JSON. The date controls fetch this and animate the page into it.
+        An unknown or badly written date shows the nearest available day (or the newest), never an error."""
+        d = dash.build(g.conn, g.s, day=request.args.get("day"))
+        if not d["has_data"]:
+            return jsonify({"has_data": False}), 200
+        resp = jsonify(dash.payload(d))
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
 
     # ---------------------------------------------------------------- meter details
     def _meter_or_404(mid: str):

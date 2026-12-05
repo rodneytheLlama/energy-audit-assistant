@@ -4,54 +4,85 @@
 <div class="hello">
   <div>
     <h1>{{ d.greeting }}, {{ first }}.</h1>
-    {% if d.has_data %}<p>The newest day with data is <strong>{{ d.day_label }}</strong>. Here is where the building stands and what needs a look.</p>
+    {% if d.has_data %}<p data-t="lede">{{ d.t.lede }}</p>
     {% else %}<p>No meter data has been loaded yet. Upload a smart-meter file on the <a href="{{ url_for('data') }}">Data</a> page to begin.</p>{% endif %}
   </div>
   <div class="when">{{ d.today }}<br>{{ brand }}</div>
 </div>
 
+{% if d.has_data %}{% set nv = d.nav %}
+<section class="daybar" id="daynav" aria-label="Choose a day" data-api="{{ url_for('dashboard_data') }}" data-days="{{ nv.days|map(attribute='day')|join(',') }}">
+  <div class="dn-row">
+    <div class="dn-cur" aria-live="polite">
+      <span class="dn-dow" data-t="dow">{{ d.t.dow }}</span>
+      <span class="dn-date" id="dn-date" data-t="date">{{ d.t.date }}</span>
+      <span class="dn-badge{% if nv.is_latest %} is-latest{% endif %}" id="dn-badge" data-t="badge">{{ d.t.badge }}</span>
+    </div>
+    <div class="dn-btns" role="group" aria-label="Move between days">
+      <a class="dn-btn" id="dn-first" data-nav="first" href="{{ url_for('dashboard', day=nv.first) }}" title="Jump to the oldest day (Home)"{% if nv.is_first %} aria-disabled="true"{% endif %}><span aria-hidden="true">&laquo;</span> Oldest</a>
+      <a class="dn-btn" id="dn-prev" data-nav="prev" href="{{ url_for('dashboard', day=nv.prev or nv.first) }}" title="Previous day (Left arrow)"{% if not nv.prev %} aria-disabled="true"{% endif %}><span aria-hidden="true">&lsaquo;</span> Previous</a>
+      <a class="dn-btn dn-latest" id="dn-last" data-nav="last" href="{{ url_for('dashboard') }}" title="Back to the newest day (End)"{% if nv.is_latest %} aria-disabled="true"{% endif %}>Latest</a>
+      <a class="dn-btn" id="dn-next" data-nav="next" href="{{ url_for('dashboard', day=nv.next or nv.last) }}" title="Next day (Right arrow)"{% if not nv.next %} aria-disabled="true"{% endif %}>Next <span aria-hidden="true">&rsaquo;</span></a>
+    </div>
+    <form class="dn-pick" method="get" action="{{ url_for('dashboard') }}">
+      <label for="dn-input">Go to date</label>
+      <input type="date" id="dn-input" name="day" value="{{ d.day }}" min="{{ nv.first }}" max="{{ nv.last }}">
+      <noscript><button class="btn" type="submit">Show</button></noscript>
+    </form>
+  </div>
+  <div class="dn-scrub">
+    <svg class="dn-strip" id="dn-strip" viewBox="0 0 {{ nv.count }} 40" preserveAspectRatio="none" aria-hidden="true">
+      {%- set mx = (nv.days|map(attribute='kwh')|max) or 1 -%}
+      {%- for x in nv.days -%}<rect class="sb{% if loop.index0 == nv.index %} on{% endif %}" x="{{ loop.index0 }}" width=".7" y="{{ '%.2f'|format(40 - [4, 38 * (x.kwh or 0) / mx]|max) }}" height="{{ '%.2f'|format([4, 38 * (x.kwh or 0) / mx]|max) }}"/>{%- endfor -%}
+    </svg>
+    <input type="range" id="dn-range" class="dn-range" min="0" max="{{ nv.count - 1 }}" value="{{ nv.index }}" step="1" aria-label="Drag to move through the days">
+  </div>
+  <div class="dn-foot"><span id="dn-pos" data-t="pos">{{ d.t.pos }}</span><span class="dn-hint">Arrow keys step a day. Bars show each day's total energy.</span></div>
+</section>
+{% endif %}
+
 {% if d.has_data %}
 {% set r = d.day_row %}
-<div class="dgrid">
+<div class="dgrid" id="dgrid">
   <section class="dc char c4" aria-labelledby="h-status">
-    <div class="top2"><h2 id="h-status">System status</h2><span class="unit">{{ d.day_label }}</span></div>
-    <div class="big">{{ r.total_kwh|num(0) }}<small>kWh</small></div>
-    <p class="muted small">Energy used by the building on {{ d.day_label }}{% if r.vs_baseline_pct is not none %}, {{ r.vs_baseline_pct|signed(0) }}% against a typical {{ r.day_type }}{% endif %}.</p>
+    <div class="top2"><h2 id="h-status">System status</h2><span class="unit" data-t="status_chip">{{ d.t.status_chip }}</span></div>
+    <div class="big"><span data-n="total_kwh">{{ r.total_kwh|num(0) }}</span><small>kWh</small></div>
+    <p class="muted small" data-t="status_note">{{ d.t.status_note }}</p>
     <dl class="kv">
-      <div><dt>Peak demand</dt><dd>{{ r.peak_kw|num(0) }} kW at {{ r.peak_time_local }}</dd></div>
-      <div><dt>Data coverage</dt><dd>{{ r.coverage_pct|num(0) }}%</dd></div>
-      <div><dt>Open flags</dt><dd>{{ (d.anoms.c or 0) + (d.anoms.w or 0) }} <small class="muted">({{ d.anoms.c or 0 }} critical)</small></dd></div>
-      <div><dt>Meter health</dt><dd>{% if d.meters.faulty or d.meters.suspect %}{{ d.meters.faulty }} faulty, {{ d.meters.suspect }} to check{% else %}All {{ d.meters.total }} look fine{% endif %}</dd></div>
+      <div><dt>Peak demand</dt><dd data-t="peak">{{ d.t.peak }}</dd></div>
+      <div><dt>Data coverage</dt><dd data-t="coverage">{{ d.t.coverage }}</dd></div>
+      <div><dt>Flags that day</dt><dd><span data-n="flags">{{ d.t.flags }}</span> <small class="muted" data-t="flags_note">{{ d.t.flags_note }}</small></dd></div>
+      <div><dt>Meter health now</dt><dd>{% if d.meters.faulty or d.meters.suspect %}{{ d.meters.faulty }} faulty, {{ d.meters.suspect }} to check{% else %}All {{ d.meters.total }} look fine{% endif %}</dd></div>
     </dl>
     <p class="small"><a href="{{ url_for('home') }}">Read the daily report</a>{% if can('faults.view') %} · <a href="{{ url_for('meter_health') }}">Meter health</a>{% endif %}</p>
   </section>
 
   <section class="dc orange c8" aria-labelledby="h-load">
-    <div class="top2"><h2 id="h-load">Building load through {{ d.day_label }}</h2><span class="unit">kW, every 30 minutes</span></div>
+    <div class="top2"><h2 id="h-load" data-t="load_title">{{ d.t.load_title }}</h2><span class="unit">kW, every 30 minutes</span></div>
     {{ charts.stick_bars(d.load['values'], d.load['labels'], 'kW', 'Building load through ' ~ d.day_label) }}
     <div class="top2"><span class="unit">00:00</span><span class="unit">12:00</span><span class="unit">24:00</span></div>
   </section>
 
   <section class="dc c4" aria-labelledby="h-now">
-    <div class="top2"><h2 id="h-now">{% if d.live %}Right now{% else %}Peak of the day{% endif %}</h2>
-      {% if d.live %}<span class="unit"><span class="live-dot{% if d.live_age_s and d.live_age_s > 120 %} off{% endif %}"></span>{% if d.live.simulated %}simulated feed{% else %}live{% endif %}</span>{% endif %}</div>
-    {{ charts.gauge(d.live.kw if d.live else r.peak_kw, d.peak_scale, 'kW', 'Building power') }}
-    <p class="muted small">{% if d.live %}{{ d.live.reporting }} of {{ d.live.meters }} meters reporting.{% if d.live_age_s is not none %} Last reading {{ d.live_age_s }} s ago.{% endif %} <a href="{{ url_for('live_page') }}">Open live view</a>{% else %}Highest 30-minute demand on {{ d.day_label }}. No live feed is connected, so this is from the day's file.{% endif %}</p>
+    <div class="top2"><h2 id="h-now" data-t="gauge_title">{{ d.t.gauge_title }}</h2>
+      <span class="unit" data-show="live"{% if not d.show.live %} hidden{% endif %}><span class="live-dot{% if d.live_age_s and d.live_age_s > 120 %} off{% endif %}"></span>{% if d.live and d.live.simulated %}simulated feed{% else %}live{% endif %}</span></div>
+    {{ charts.gauge(d.n.gauge, d.peak_scale, 'kW', 'Building power') }}
+    <p class="muted small"><span data-t="gauge_note">{{ d.t.gauge_note }}</span> <a data-show="live" href="{{ url_for('live_page') }}"{% if not d.show.live %} hidden{% endif %}>Open live view</a></p>
   </section>
 
   <section class="dc c4" aria-labelledby="h-month">
-    <div class="top2"><h2 id="h-month">{{ d.month.label }} so far</h2><span class="unit">{{ d.month.days }} of {{ d.month.of_days }} days</span></div>
-    <div class="big">{{ d.month.used|num(0) }}<small>kWh</small></div>
-    {% if d.month.pct is not none %}{{ charts.tick_progress(d.month.pct) }}
-    <p class="small">{{ d.month.pct|num(0) }}% of the {{ d.month.ref_name }} ({{ d.month.ref|num(0) }} kWh).{% if d.month.projected %} At this pace the month ends near {{ d.month.projected|num(0) }} kWh.{% endif %}</p>
-    {% else %}<p class="muted small">Set a monthly target in Settings (energy.monthly_target_kwh) to see progress against it.</p>{% endif %}
+    <div class="top2"><h2 id="h-month" data-t="month_title">{{ d.t.month_title }}</h2><span class="unit" data-t="month_days">{{ d.t.month_days }}</span></div>
+    <div class="big"><span data-n="month_used">{{ d.month.used|num(0) }}</span><small>kWh</small></div>
+    <div data-show="pct"{% if not d.show.pct %} hidden{% endif %}>{{ charts.tick_progress(d.month.pct or 0) }}
+    <p class="small" data-t="month_note">{{ d.t.month_note }}</p></div>
+    <p class="muted small" data-show="nopct"{% if d.show.pct %} hidden{% endif %}>Set a monthly target in Settings (energy.monthly_target_kwh) to see progress against it.</p>
     {% if can('reports.view') %}<p class="small"><a href="{{ url_for('reports_page', kind='month') }}">Monthly report</a> · <a href="{{ url_for('reports_page') }}">Weekly report</a></p>{% endif %}
   </section>
 
   <section class="dc char c4" aria-labelledby="h-split">
     <div class="top2"><h2 id="h-split">Where the power goes</h2><span class="unit">estimate</span></div>
     {% if d.categories %}{{ charts.fill_boxes(d.categories) }}
-    <p class="muted small">Share of estimated weekday energy by kind of equipment. <a href="{{ url_for('equipment_page') }}">See every item</a></p>
+    <p class="muted small"><span data-t="split_note">{{ d.t.split_note }}</span> <a href="{{ url_for('equipment_page') }}">See every item</a></p>
     {% else %}<p class="muted">No equipment has been itemised yet. <a href="{{ url_for('equipment_page') }}">Add equipment</a>.</p>{% endif %}
   </section>
 
@@ -79,3 +110,4 @@
 <div class="dc"><h2>Getting started</h2><ol><li>Open <a href="{{ url_for('data') }}">Data</a> and upload the smart-meter CSV files.</li><li>Register meters and equipment under Meters and Equipment.</li><li>Return here for the day's picture.</li></ol></div>
 {% endif %}
 {% endblock %}
+{% block scripts %}{% if d.has_data %}<script src="{{ url_for('static', filename='dashboard.js') }}"></script>{% endif %}{% endblock %}

@@ -34,3 +34,13 @@ This file maps each request from the lecturer's feedback to what was built, wher
 * **Front page:** the controls are now a single Pause/Play icon. "What is happening now" is one short line and sits beside the animation (it moves above it on narrow screens).
 * **Sample size:** the sample building now has 30 meters (was 100) so the data, tests and screens are easier to read. The generator accepts any list of kinds, so 100 can be restored by editing `KINDS` in `sampledata_uon.py` and the plant positions in `sampledata_equipment.py`.
 * **Type scale:** one scale for the whole app (page title, section heading, card heading, body, small, label; hero and stat figures), defined at the end of `ui.css`.
+
+## Dashboard day-by-day navigation
+
+The dashboard (`/home`) can show any day that has a daily figure. A glass bar under the greeting has **Oldest**, **Previous**, a central **Latest**, **Next**, a date picker and a strip of every day's total energy that can be dragged.
+Arrow keys step a day; Home and End jump to the oldest and newest.
+
+- `/home?day=YYYY-MM-DD` draws the whole page for that day on the server (works without JavaScript; the buttons are ordinary links).
+- `/home/data?day=...` returns the same figures as JSON (`dashboard.payload`). A date outside the data snaps to the nearest day; bad input shows the newest.
+- `static/dashboard.js` fetches that JSON and animates the bars, gauge, numbers, equipment boxes and month progress ticks into the new values. It calculates nothing: sentences and numbers are formatted once in `dashboard.build`, so page and JSON cannot disagree. Reduced-motion users get the change instantly.
+- Date-dependent: energy, peak, coverage, flags, load curve, month so far (and its pace and target share), comparison with the day before, weekday or weekend equipment shares. "Meter health now" and "Best next step" describe the present, not the chosen day.
