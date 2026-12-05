@@ -23,14 +23,14 @@ from pathlib import Path
 from flask import (Flask, Response, abort, flash, g, redirect, render_template, request, send_file, session, url_for)
 from markupsafe import Markup
 
-from .. import auth, bills as billing, charts, fmt, meterreg, reports
+from .. import auth, bills as billing, charts, faults, fmt, meterreg, reports
 from ..analysis import BUILDING, analyse_all, analyse_days, days_to_refresh
 from ..db import Ctx, audit, now_iso
 from ..ingest import import_csv
 from ..settings import SECTIONS, SPECS, SPEC_BY_KEY, SettingError, coerce, cross_check
 from ..summary.engine import generate_summary
 from ..summary.providers import ClaudeProvider, make_provider
-from . import md
+from . import md, navmap
 
 # Small patterns used to validate text that arrives in the URL or a form, so that odd input is rejected early:
 # DAY_RE = a date like 2026-10-10; SLUG_RE = a role name; USER_RE = a username.
@@ -82,7 +82,8 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
                 g.user, g.perms = u, auth.role_perms(g.conn, u["role"])
             else:
                 session.clear()
-        if request.method == "POST":
+        # Devices cannot hold a browser session, so the device intake is protected by its own key instead of a form ticket.
+        if request.method == "POST" and not request.path.startswith("/api/v1/"):
             tok = session.get("csrf")
             sent = request.form.get("_csrf") or request.headers.get("X-CSRF-Token")
             if not tok or not sent or not secrets.compare_digest(tok, sent):
@@ -121,7 +122,8 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
     def _ctx():
         def can(p: str) -> bool:
             return p in g.perms
-        return {"csrf_token": csrf_token, "can": can, "user": g.user, "S": g.s, "fmt": fmt,
+        nav = navmap.build(request.endpoint, request.view_args or {}, request.args, g.perms, url_for) if g.user else None
+        return {"csrf_token": csrf_token, "can": can, "user": g.user, "S": g.s, "fmt": fmt, "navx": nav,
                 "brand": g.s["building.name"], "org": g.s["building.organisation"]}
 
     # Little formatting tools usable inside templates ({{ value|kwh }}): numbers, dates, timestamps converted to the
@@ -191,14 +193,14 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
     # After login, go back to the page the user wanted, but only if it is a local path. Refusing '//evil.com' style
     # targets prevents 'open redirect' tricks.
     def safe_next(n: str | None) -> str:
-        return n if n and n.startswith("/") and not n.startswith("//") else url_for("home")
+        return n if n and n.startswith("/") and not n.startswith("//") else url_for("dashboard")
 
     # GET: show the sign-in form. POST: check the password via auth.authenticate (which handles lock-out and audit).
     # On success the old session is wiped and a fresh one created, which defeats 'session fixation' attacks.
     @app.route("/login", methods=["GET", "POST"])
     def login():
         if g.user:
-            return redirect(url_for("home"))
+            return redirect(url_for("dashboard"))
         err = None
         if request.method == "POST":
             u, err = auth.authenticate(g.conn, g.s, request.form.get("username", ""), request.form.get("password", ""), request.remote_addr)
@@ -240,7 +242,7 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
                 log("password_changed")
                 g.conn.commit()
                 flash("Password changed.", "ok")
-                return redirect(url_for("home"))
+                return redirect(url_for("dashboard"))
         return render_template("account.html", errors=errs, forced=bool(g.user["must_change"]),
                                role=g.conn.execute("SELECT label FROM roles WHERE name=?", (g.user["role"],)).fetchone()["label"])
 
@@ -478,16 +480,29 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
                 flash("Meter updated.", "ok")
             return redirect(url_for("meters", q=request.form.get("q") or None))
         q = request.args.get("q", "").strip()[:60]
-        where, args = "", []
+        mtype, floor, hstate = request.args.get("type", ""), request.args.get("floor", ""), request.args.get("health", "")
+        conds, args = [], []
         if q:
-            where = "WHERE m.meter_id LIKE ? OR m.label LIKE ? OR m.kplc_account LIKE ? OR m.meter_no LIKE ? OR m.location LIKE ?"
-            args = [f"%{q}%"] * 5
+            conds.append("(m.meter_id LIKE ? OR m.label LIKE ? OR m.kplc_account LIKE ? OR m.meter_no LIKE ? OR m.location LIKE ? OR m.area_served LIKE ?)")
+            args += [f"%{q}%"] * 6
+        if mtype:
+            conds.append("m.meter_type=?")
+            args.append(mtype)
+        if floor:
+            conds.append("m.floor=?")
+            args.append(floor)
+        where = ("WHERE " + " AND ".join(conds)) if conds else ""
         rows = g.conn.execute(f"""SELECT m.*, (SELECT MIN(day) FROM readings r WHERE r.meter_id=m.meter_id) first_day,
                                  (SELECT MAX(day) FROM readings r WHERE r.meter_id=m.meter_id) last_day,
                                  (SELECT COUNT(*) FROM readings r WHERE r.meter_id=m.meter_id) n,
                                  (SELECT COUNT(*) FROM bills b WHERE b.meter_id=m.meter_id) n_bills FROM meters m {where} ORDER BY m.meter_id""", args).fetchall()
         total = g.conn.execute("SELECT COUNT(*) n, SUM(include_in_total) inc, SUM(CASE WHEN kplc_account IS NULL OR kplc_account='' THEN 1 ELSE 0 END) no_acct FROM meters").fetchone()
-        return render_template("meters.html", rows=rows, q=q, total=total)
+        health = faults.health(g.conn)
+        if hstate in ("faulty", "suspect", "ok", "maintenance"):
+            rows = [r for r in rows if health.get(r["meter_id"], {}).get("state") == hstate]
+        floors = [r["floor"] for r in g.conn.execute("SELECT DISTINCT floor FROM meters WHERE floor IS NOT NULL AND floor!='' ORDER BY floor")]
+        return render_template("meters.html", rows=rows, q=q, total=total, health=health, hcounts=faults.counts(g.conn), types=meterreg.METER_TYPES,
+                               floors=floors, f_type=mtype, f_floor=floor, f_health=hstate)
 
     # Add one meter. The checks (unique ID, unique KPLC account, sensible formats) live in meterreg.problems.
     @app.post("/meters/add")
@@ -925,5 +940,9 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
     @app.get("/healthz")
     def healthz():
         return {"status": "ok"}
+
+    # The second-round pages (dashboard, meter details and health, equipment, analytics, reports, live readings, device keys).
+    from . import routes_v3
+    routes_v3.register(app, ctx, need, log, valid_day)
 
     return app

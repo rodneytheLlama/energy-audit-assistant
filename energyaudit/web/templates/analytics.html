@@ -1,0 +1,35 @@
+{% extends "base.html" %}{% block title %}Analytics{% endblock %}{% block content %}
+{# PAGE: which equipment uses the most power, when the building uses it, and ranked recommendations. Advice is rule-based, with the assumptions stated, so every saving can be checked by hand. #}
+<h1>Analytics and advice</h1>
+<p class="lede">Where the energy goes, when it goes, and what to do about it. Equipment figures are <span class="badge-est">estimates</span> from nameplate power and pattern of use; building figures are <span class="badge-meas">measured</span> by the meters. Money is worked out at KES {{ ov.rate.kes_per_kwh|num(1) }} per kWh, taken from {{ ov.rate.source }}.</p>
+
+<div class="scoreboard">
+  <div><b>{{ ov['items'] }}</b><span>kinds of equipment itemised</span></div>
+  <div><b>{{ ov.installed_kw|num(0) }}</b><span>kW installed</span></div>
+  <div><b>{{ ov.recs|length }}</b><span>recommendations</span></div>
+  <div><b>KES {{ ov.saving_kes|num(0) }}</b><span>possible saving a month if all are done ({{ ov.saving_kwh|num(0) }} kWh)</span></div>
+</div>
+
+<div class="two">
+  <section class="panel"><h2>Biggest consumers</h2><p class="muted small">Estimated energy in a typical month. Each line shows where the item is and when it peaks.</p>{{ top_bars }}</section>
+  <section class="panel"><h2>By kind of equipment</h2><p class="muted small">Estimated energy in a typical month.</p>{{ cat_bars }}</section>
+</div>
+
+<section class="panel"><h2>When the building uses power</h2>
+  {% if when %}<p>Average building demand for each weekday and hour, {{ when.range }}. The busiest hour is <strong>{{ when.peak }}</strong>.{% if when.night and when.day %} Overnight the building still draws about <strong>{{ when.night|num(0) }} kW</strong>, which is {{ (when.night / when.day * 100)|num(0) }}% of its weekday daytime level ({{ when.day|num(0) }} kW).{% endif %}</p>
+  <figure class="chartbox">{{ when.chart }}</figure>
+  {% else %}<p class="muted">Not enough readings yet.</p>{% endif %}
+</section>
+
+<h2>Recommendations</h2>
+<p class="muted small">Ranked by monthly saving. Each one states its assumption. Check the assumption against your own knowledge of the building before acting.</p>
+{% for r in ov.recs %}
+<article class="rec"><h3>{{ loop.index }}. {{ r.title }} <span class="effort">Effort: {{ r.effort|lower }}</span></h3>
+  <p>{{ r.finding }}</p>
+  <div class="save"><div><b>{{ r.kwh_month|num(0) }} kWh</b><span>a month</span></div><div><b>KES {{ r.kes_month|num(0) }}</b><span>a month</span></div><div><b>KES {{ (r.kes_month * 12)|num(0) }}</b><span>a year</span></div></div>
+  <p><strong>Why it matters.</strong> {{ r.why }}</p>
+  <ul>{% for a in r.actions %}<li>{{ a }}</li>{% endfor %}</ul>
+  {% if r.assumption %}<p class="assume"><strong>Assumption:</strong> {{ r.assumption }}</p>{% endif %}
+</article>
+{% else %}<div class="panel"><p class="muted">No recommendations yet. Itemise equipment and load readings to get advice.</p></div>{% endfor %}
+{% endblock %}

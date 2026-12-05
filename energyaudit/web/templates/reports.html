@@ -1,0 +1,31 @@
+{% extends "base.html" %}{% block title %}{{ r.label }}{% endblock %}{% block content %}
+{# PAGE: weekly and monthly report. Every figure is read from the stored daily results; the wording is a fixed template, no AI, so it can only repeat numbers it was given. Printable. #}
+<div class="dayhead"><div><p class="kicker muted small">{{ 'Weekly' if kind == 'week' else 'Monthly' }} report</p><h1>{{ r.label }}</h1></div>
+  <div class="daynav noprint">{% if can('export.csv') %}<a class="btn small" href="{{ url_for('reports_csv', kind=kind, start=r.start.isoformat()) }}">Download CSV</a>{% endif %}<button type="button" class="btn small" data-print>Print</button></div></div>
+<div class="pager noprint">{% if r.prev_start %}<a class="btn small" href="{{ url_for('reports_page', kind=kind, start=r.prev_start.isoformat()) }}">← Earlier</a>{% endif %}
+  <form method="get" class="inline"><input type="hidden" name="kind" value="{{ kind }}"><label class="sr" for="rp">Choose a period</label><select name="start" id="rp" data-autosubmit>{% for a in avail %}<option value="{{ a.isoformat() }}"{% if a == r.start %} selected{% endif %}>{{ a.strftime('%d %b %Y') if kind == 'week' else a.strftime('%B %Y') }}</option>{% endfor %}</select><button class="btn small">Show</button></form>
+  {% if r.next_start %}<a class="btn small" href="{{ url_for('reports_page', kind=kind, start=r.next_start.isoformat()) }}">Later →</a>{% endif %}</div>
+
+<section class="note"><div class="headline">{{ r.total_kwh|num(0) }} kWh over {{ r.n_days }} day{{ '' if r.n_days == 1 else 's' }}</div>{% for p in r.narrative %}<p>{{ p }}</p>{% endfor %}</section>
+
+<dl class="facts">
+  <div><dt>Average per day</dt><dd>{{ r.avg_kwh|num(0) }} kWh</dd></div>
+  <div><dt>Peak demand</dt><dd>{% if r.peak %}{{ r.peak.kw|num(0) }} kW{% else %}–{% endif %}</dd></div>
+  <div><dt>Load factor</dt><dd>{{ r.load_factor|num(0) }}%</dd></div>
+  <div><dt>Against typical</dt><dd>{% if r.vs_typical_pct is not none %}{{ r.vs_typical_pct|signed(1) }}%{% else %}–{% endif %}</dd></div>
+  <div><dt>Flags</dt><dd>{{ r.flag_counts.critical + r.flag_counts.warning }}</dd></div>
+  <div><dt>Meters to check</dt><dd>{{ r.bad_total }}</dd></div>
+</dl>
+
+<section class="panel"><h2>Daily energy</h2><figure class="chartbox">{{ trend }}</figure></section>
+<div class="two">
+  <section class="panel"><h2>Largest meters</h2>{{ leaders }}</section>
+  <section class="panel"><h2>By kind of equipment <span class="badge-est">estimate</span></h2>{{ bars }}</section>
+</div>
+{% if r.flags %}<section class="panel"><h2>Anomalies</h2><ul class="plain">{% for f in r.flags %}<li><a href="{{ url_for('day_view', day=f.day) }}">{{ f.day|shortdate }}</a> · {{ f.label }}: {{ f.message }}</li>{% endfor %}</ul></section>{% endif %}
+{% if r.bad_meters %}<section class="panel"><h2>Meters to check</h2><ul class="plain">{% for b in r.bad_meters %}<li><a href="{{ url_for('meter_detail', mid=b.meter_id) }}">{{ b.meter_id }}</a> {{ b.label }}: {{ b.what }}</li>{% endfor %}</ul></section>{% endif %}
+{% if r.recs %}<section class="panel"><h2>What to do next</h2>{% for x in r.recs %}<article class="rec"><h3>{{ x.title }}</h3><p>{{ x.finding }}</p><p class="small muted">About {{ x.kwh_month|num(0) }} kWh (KES {{ x.kes_month|num(0) }}) a month.</p></article>{% endfor %}</section>{% endif %}
+{% if r.bill %}<section class="panel"><h2>KPLC bills</h2><p>{{ r.bill.bills }} bills end in this month: {{ r.bill.units_kwh|num(0) }} kWh billed, KES {{ r.bill.amount_kes|num(0) }}.</p></section>{% endif %}
+<p class="muted small">Totals count only days with data; partial days are included and flagged above. Figures are computed from the stored daily results.</p>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='ui.js') }}"></script>{% endblock %}

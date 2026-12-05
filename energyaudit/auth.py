@@ -40,6 +40,14 @@ PERMISSIONS: dict[str, tuple[str, str, str]] = {
     "meters.remove":       ("Data", "Remove meters", "Delete a meter and everything stored for it: readings, bills and flags. Cannot be undone."),
     "bills.view":          ("Data", "View KPLC bills", "See the Bills page: each meter's monthly KPLC bill, its cost, and bills that look wrong."),
     "bills.upload":        ("Data", "Upload KPLC bills", "Upload KPLC bill files. They are checked, stored and added to the consolidated CSV."),
+    "faults.view":         ("Meter health", "View faulty-meter checks", "See which meters look faulty and the evidence."),
+    "faults.manage":       ("Meter health", "Manage meter faults", "Re-run the checks, acknowledge a fault with a note and mark a meter as under maintenance."),
+    "equipment.view":      ("Equipment", "View equipment", "See the itemised equipment and how much power each item uses."),
+    "equipment.edit":      ("Equipment", "Edit equipment", "Add, change, import and remove equipment items."),
+    "analytics.view":      ("Equipment", "View analytics and advice", "See the biggest consumers, when they use power and the recommendations."),
+    "reports.view":        ("Reports", "View weekly and monthly reports", "Open and download weekly and monthly reports."),
+    "live.view":           ("Live", "View live readings", "See live voltage, current, power factor and power."),
+    "admin.live":          ("Administration", "Manage live feed and parameters", "Create device keys for the live feed and choose which electrical quantities are recorded."),
     "admin.settings":      ("Administration", "Change settings", "Edit thresholds and options in Admin > Settings."),
     "admin.users":         ("Administration", "Manage users", "Create, disable and reset users."),
     "admin.roles":         ("Administration", "Manage roles", "Edit what each role can do."),
@@ -56,9 +64,11 @@ DEFAULT_ROLES: dict[str, dict] = {
     "analyst": {"label": "Facilities analyst", "description": "Uploads data, reviews and acknowledges anomalies, generates summaries.",
                 "locked": 0, "perms": ["dashboard.view", "summaries.view", "summaries.details", "summaries.generate", "anomalies.view",
                                        "anomalies.acknowledge", "export.csv", "data.view", "data.upload", "meters.view", "meters.edit", "meters.add",
-                                       "bills.view", "bills.upload"]},
+                                       "bills.view", "bills.upload", "faults.view", "faults.manage", "equipment.view", "equipment.edit",
+                                       "analytics.view", "reports.view", "live.view"]},
     "viewer": {"label": "Viewer", "description": "Read-only: daily reports, summaries and anomalies.", "locked": 0,
-               "perms": ["dashboard.view", "summaries.view", "anomalies.view", "export.csv"]},
+               "perms": ["dashboard.view", "summaries.view", "anomalies.view", "export.csv", "faults.view", "equipment.view", "analytics.view",
+                                                                                                                  "reports.view", "live.view"]},
 }
 
 

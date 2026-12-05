@@ -1,0 +1,37 @@
+{% extends "base.html" %}{% from "_m.html" import csrf with context %}{% block title %}Live feed and quantities{% endblock %}{% block content %}
+{# PAGE: administrator controls for the live feed: device keys and the list of recorded electrical quantities (voltage, current, power factor and any added). #}
+<h1>Live feed and recorded quantities</h1>{% include "_admin_nav.html" %}
+<p class="lede">Gateways and loggers send readings to this system with a device key. The quantities below are what it records; add more at any time and they appear on the meter and equipment pages with no code change.</p>
+
+<section class="panel"><h2>Device keys</h2>
+  <p class="muted small">A key lets a device send readings only. It cannot read data or sign in. The full key is shown once, at creation.</p>
+  <div class="table-wrap"><table class="compact"><thead><tr><th>Name</th><th>Starts with</th><th>Created</th><th>Last used</th><th>State</th><th></th></tr></thead><tbody>
+  {% for t in toks %}<tr><td>{{ t.name }}</td><td class="num">{{ t.prefix }}…</td><td>{{ t.created_at|stamp }}</td><td>{{ t.last_used|stamp }}</td><td>{{ 'Active' if t.active else 'Revoked' }}</td>
+  <td>{% if t.active %}<form method="post" action="{{ url_for('admin_live_revoke', tid=t.id) }}" class="inline">{{ csrf() }}<button class="btn small">Revoke</button></form>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="6" class="muted">No keys yet.</td></tr>{% endfor %}</tbody></table></div>
+  <form method="post" action="{{ url_for('admin_live_token') }}" class="filters">{{ csrf() }}<label>New key name<input name="name" maxlength="60" required placeholder="Level 5 gateway"></label><button class="btn primary">Create key</button></form>
+  <details class="why"><summary>How a device sends readings</summary>
+<pre class="code">POST {{ base }}/api/v1/readings
+Authorization: Bearer &lt;key&gt;
+Content-Type: application/json
+
+[{"source": "UT-001", "ts": "2026-11-12T08:00:30Z",
+  "values": {"kw": 182.4, "voltage_v": 401.2, "current_a": 285.1, "power_factor": 0.93}}]</pre>
+  <p class="small muted">Up to 5,000 readings per request. Each value is checked against the limits below; bad ones are refused and reported in the answer, good ones are kept. Complete 30-minute intervals are averaged into the daily results; gaps are never filled in.</p></details>
+</section>
+
+<section class="panel"><h2>Recorded quantities</h2>
+  <div class="table-wrap"><table class="compact"><thead><tr><th>Key</th><th>Label</th><th>Unit</th><th class="r">Decimals</th><th class="r">Lowest valid</th><th class="r">Highest valid</th><th>State</th><th></th></tr></thead><tbody>
+  {% for k, p in params.items() %}<tr><td class="num">{{ k }}</td><td>{{ p.label }}</td><td>{{ p.unit }}</td><td class="r num">{{ p.decimals }}</td><td class="r num">{{ p.min_value if p.min_value is not none else '–' }}</td><td class="r num">{{ p.max_value if p.max_value is not none else '–' }}</td><td>{{ 'Recorded' if p.enabled else 'Off' }}</td>
+  <td><form method="post" action="{{ url_for('admin_live_param_toggle', key=k) }}" class="inline">{{ csrf() }}<button class="btn small">{{ 'Turn off' if p.enabled else 'Turn on' }}</button></form></td></tr>{% endfor %}</tbody></table></div>
+  <details class="why" open><summary>Add a quantity</summary>
+  <form method="post" action="{{ url_for('admin_live_param') }}">{{ csrf() }}<div class="fgrid">
+    <label>Key<input name="key" required maxlength="31" placeholder="thd_pct" pattern="[a-z][a-z0-9_]{1,30}"><span class="hint">Column name in files and the feed</span></label>
+    <label>Label<input name="label" required maxlength="40" placeholder="Total harmonic distortion"></label>
+    <label>Unit<input name="unit" maxlength="12" placeholder="%"></label>
+    <label>Decimals<input name="decimals" type="number" min="0" max="4" value="1"></label>
+    <label>Lowest valid value<input name="min_value" inputmode="decimal"></label>
+    <label>Highest valid value<input name="max_value" inputmode="decimal"></label>
+    <label class="wide">What it is<input name="description" maxlength="200"></label></div><button class="btn primary">Add quantity</button></form></details>
+</section>
+{% endblock %}

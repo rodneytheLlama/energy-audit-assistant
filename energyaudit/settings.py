@@ -58,6 +58,7 @@ G_SITE, G_DATA, G_CSV, G_BILL, G_ANA, G_ANOM, G_SUM, G_WEB, G_PATH = (
     "Building & site", "Data handling", "CSV format", "KPLC bills", "Analysis",
     "Anomaly rules", "AI summary", "Web application", "Paths",
 )
+G_FAULT, G_LIVE, G_ENERGY = "Faulty-meter checks", "Live readings", "Energy advice and targets"
 
 # The master list. Each Spec(...) below is one dial. Reading it top to bottom is a quick tour of everything
 # the system can be told.
@@ -167,6 +168,30 @@ SPECS: list[Spec] = [
          "Flag a meter that reports exactly the same value for at least this many consecutive intervals.", G_ANOM, min=3, max=500, ui=True, unit="intervals"),
     Spec("anomaly.flatline_ignore_below_kw", "float", 0.5, "Stuck meter: ignore below",
          "Constant readings below this level are treated as a normal 'off' state, not a fault.", G_ANOM, min=0, max=10000, ui=True, unit="kW"),
+    # ---- faulty-meter checks ----------------------------------------------
+    # A faulty meter produces numbers that look plausible but are wrong, so every figure built on it is wrong too. These checks look
+    # at the last few days of each meter for tell-tale signs: silent, stuck, dead, impossible voltage or frequency, and power that
+    # does not agree with voltage x current x power factor.
+    Spec("faults.lookback_days", "int", 14, "Look-back window", "How many days before the newest reading each meter is examined.", G_FAULT, min=2, max=90, ui=True, unit="days"),
+    Spec("faults.silent_hours", "float", 6.0, "Silent meter: hours without data", "A meter whose last reading is this much older than the newest reading in the building is reported as silent (communication or power failure).", G_FAULT, min=1, max=720, ui=True, unit="h"),
+    Spec("faults.stuck_intervals", "int", 8, "Stuck meter: run length", "Same value for at least this many consecutive intervals while the load is above the 'ignore below' level.", G_FAULT, min=3, max=500, ui=True, unit="intervals"),
+    Spec("faults.zero_kw", "float", 0.1, "Dead meter: reads at or below", "A reading at or below this is treated as zero.", G_FAULT, min=0, max=10, ui=True, unit="kW"),
+    Spec("faults.zero_intervals", "int", 8, "Dead meter: run length", "Zero readings for this many consecutive intervals while the meter's own usual level at that time is clearly above zero.", G_FAULT, min=3, max=500, ui=True, unit="intervals"),
+    Spec("faults.nominal_voltage_3ph", "float", 400.0, "Nominal voltage, three-phase", "Line-to-line supply voltage for three-phase meters (Kenya: 415 V is also common; set what your meters report).", G_FAULT, min=100, max=1000, ui=True, unit="V"),
+    Spec("faults.nominal_voltage_1ph", "float", 230.0, "Nominal voltage, single-phase", "Phase-to-neutral supply voltage for single-phase meters.", G_FAULT, min=50, max=500, ui=True, unit="V"),
+    Spec("faults.voltage_tolerance_pct", "float", 10.0, "Voltage tolerance", "Voltage further than this from nominal counts as out of range.", G_FAULT, min=1, max=50, ui=True, unit="%"),
+    Spec("faults.frequency_tolerance_hz", "float", 1.0, "Frequency tolerance", "Frequency further than this from 50 Hz counts as out of range.", G_FAULT, min=0.1, max=10, ui=True, unit="Hz"),
+    Spec("faults.power_balance_pct", "float", 15.0, "Power balance tolerance", "Reported kW is compared with voltage x current x power factor (x 1.732 for three-phase). A difference larger than this is a mismatch.", G_FAULT, min=2, max=100, ui=True, unit="%"),
+    Spec("faults.min_share_pct", "float", 30.0, "Share of readings that must be bad", "Electrical checks report a fault only when at least this share of the window's readings fail, so one noisy reading does not raise an alarm.", G_FAULT, min=5, max=100, ui=True, unit="%"),
+    # ---- live readings ------------------------------------------------------
+    Spec("live.sample_seconds", "int", 60, "Expected live sample spacing", "How often devices are expected to send a reading. Used to decide whether an interval has enough samples to be stored.", G_LIVE, min=1, max=1800, ui=True, unit="s"),
+    Spec("live.min_samples_pct", "float", 50.0, "Samples needed per interval", "A live interval is turned into a stored reading only when at least this share of its expected samples arrived. Otherwise it is left as a gap, not guessed.", G_LIVE, min=10, max=100, ui=True, unit="%"),
+    Spec("live.retention_hours", "int", 6, "Keep raw live samples", "Raw samples are deleted after this long; the interval averages are kept permanently.", G_LIVE, min=1, max=168, ui=True, unit="h"),
+    Spec("live.rollup", "bool", True, "Store live intervals as readings", "Completed intervals of live meter data are added to the readings that daily reports use. Existing file data is never overwritten.", G_LIVE, ui=True),
+    # ---- energy advice --------------------------------------------------------
+    Spec("energy.tariff_fallback_kes", "float", 24.0, "Fallback price per kWh", "Used to put a money value on savings only when no KPLC bills are loaded. With bills loaded, the price is worked out from them.", G_ENERGY, min=1, max=200, ui=True, unit="KES"),
+    Spec("energy.pf_target", "float", 0.90, "Power factor target", "Meters below this average power factor are listed with advice. Check your KPLC tariff for the surcharge threshold that applies to you.", G_ENERGY, min=0.5, max=1.0, ui=True),
+    Spec("energy.monthly_target_kwh", "float", 0.0, "Monthly energy target", "Shown on the welcome page. 0 means: compare with last month instead.", G_ENERGY, min=0, max=100_000_000, ui=True, unit="kWh"),
     # ---- AI summary -------------------------------------------------------
     # AI summary dials. 'auto' means: use Claude if an API key is present, otherwise the safe template writer.
     Spec("summary.provider", "choice", "auto", "Summary writer",

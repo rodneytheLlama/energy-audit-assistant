@@ -249,11 +249,11 @@ def test_old_database_is_upgraded(tmp_path):
     cols = {r["name"] for r in c.execute("PRAGMA table_info(meters)")}
     assert {"kplc_account", "meter_no", "location"} <= cols
     assert c.execute("SELECT label FROM meters").fetchone()[0] == "Old meter"
-    assert c.execute("SELECT COUNT(*) FROM bills").fetchone()[0] == 0 and c.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == "2"
+    assert c.execute("SELECT COUNT(*) FROM bills").fetchone()[0] == 0 and c.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == "3"
 
 
 # ------------------------------------------------------------------ the University of Nairobi Towers sample
-# 100 meters, each with a different KPLC account; every planted bill fault is found by the reader and the flags.
+# 30 meters, each with a different KPLC account; every planted bill fault is found by the reader and the flags.
 @pytest.fixture(scope="module")
 def uon(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("uon")
@@ -264,17 +264,17 @@ def uon(tmp_path_factory):
     s = ctx.settings(conn)
     info = sampledata_uon.generate(tmp / "data", window_days=40)
     n, errs = meterreg.import_meter_list(conn, s, (tmp / "data" / info["register"]).read_bytes())
-    assert (n, errs) == (100, [])
+    assert (n, errs) == (30, [])
     for f in info["bill_files"]:
         rep = bills.import_bills(conn, s, (tmp / "data" / f).read_bytes(), f, "t")
-        assert rep.rows_loaded == 100 and rep.rows_rejected == 0, (f, rep.fatal)
+        assert rep.rows_loaded == 30 and rep.rows_rejected == 0, (f, rep.fatal)
     return ctx, conn, s, info, tmp / "data"
 
 
-def test_uon_has_100_meters_with_100_distinct_accounts(uon):
+def test_uon_has_30_meters_with_30_distinct_accounts(uon):
     conn = uon[1]
-    assert conn.execute("SELECT COUNT(DISTINCT kplc_account) FROM meters").fetchone()[0] == 100
-    assert conn.execute("SELECT COUNT(*) FROM bills").fetchone()[0] == 800
+    assert conn.execute("SELECT COUNT(DISTINCT kplc_account) FROM meters").fetchone()[0] == 30
+    assert conn.execute("SELECT COUNT(*) FROM bills").fetchone()[0] == 240
 
 
 def test_uon_planted_bill_faults_are_flagged(uon):
@@ -292,7 +292,7 @@ def test_uon_planted_bill_faults_are_flagged(uon):
             continue                                                                # needs readings; covered by test_bill_versus_smart_meter
         assert ok in flags, e
         found[e["kind"]] += 1
-    assert found["high_bill"] == 3 and found["low_bill"] == 1 and found["estimated"] == 5 and found["readings_mismatch"] == 2
+    assert found["high_bill"] == 3 and found["low_bill"] == 1 and found["estimated"] == 4 and found["readings_mismatch"] == 2
 
 
 def test_uon_messy_example_reports_every_kind_of_problem(uon):
@@ -309,10 +309,10 @@ def test_front_page_is_public_and_leads_to_the_report(env):
     r = cl.get("/")
     html = r.get_data(as_text=True)
     assert r.status_code == 200
-    for text in ("RODNEY BOSSA", "FACULTY OF ENGINEERING", "FEE 6101 SOFTWARE ENGINEERING", "How the data flows", "Get started", 'id="dg"'):
+    for text in ("RODNEY BOSSA", "FACULTY OF ENGINEERING", "FEE 6101 SOFTWARE ENGINEERING", "How the data flows", "Get started", 'id="pipe"'):
         assert text in html
-    assert 'href="/report"' in html and "landing.js" in html
-    r2 = cl.get("/report")
+    assert 'href="/home"' in html and "landing.js" in html
+    r2 = cl.get("/home")
     assert r2.status_code == 302 and "/login" in r2.headers["Location"]                         # signed-out people sign in first
     assert cl.get("/static/landing.js").status_code == 200
 

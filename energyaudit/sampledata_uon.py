@@ -1,4 +1,4 @@
-"""Synthetic data for the University of Nairobi Towers scenario: 100 meters, each with its own KPLC account.
+"""Synthetic data for the University of Nairobi Towers scenario: 30 meters, each with its own KPLC account.
 
 Writes four kinds of file into one folder, exactly the way real files would arrive:
 
@@ -16,7 +16,7 @@ tariff, not today's approved rates) and must not be used for real costing.
 # building whose meters each have a KPLC account). Real bills cannot be shared in a repository, so this MANUFACTURES believable
 # ones. It also writes the 'answer key' (ground_truth_uon.json): every fault planted on purpose, so tests can check the
 # software finds each one.
-# HOW IT IS BUILT: (1) invent 100 meters from a short list of kinds (office floor, lecture hall, lift, ...); (2) work out each
+# HOW IT IS BUILT: (1) invent 30 meters from a short list of kinds (office floor, lecture hall, lift, ...); (2) work out each
 # meter's energy for every day from March to the end date; (3) turn the last 60 days into 30-minute readings that add up to
 # exactly that daily figure; (4) add up the days between two meter-reading dates to make each monthly bill. Seeded: the same
 # run always produces the same files.
@@ -85,19 +85,17 @@ def shape(kind: str, h: float, weekday: bool) -> float:
 
 # kind -> (how many, name pattern, peak kW range, tariff-size note)
 KINDS = [
-    ("office", 36, "Level {lvl:02d} {wing} - Offices", (9, 28)),
-    ("lecture", 13, "Lecture hall LH-{n}", (14, 45)),
-    ("lab", 8, "Computer laboratory {n}", (12, 30)),
-    ("server", 4, "Server room {n}", (20, 45)),
-    ("lift", 6, "Passenger lift bank {n}", (12, 30)),
-    ("hvac", 6, "Chiller / AHU plant {n}", (60, 150)),
-    ("pump", 4, "Water booster pumps {n}", (8, 25)),
-    ("lighting", 8, "Common-area and parking lighting {n}", (5, 18)),
-    ("cafe", 5, "Cafeteria and kitchen {n}", (15, 40)),
-    ("library", 4, "Library reading room {n}", (15, 35)),
-    ("security", 2, "Security and CCTV room {n}", (1.5, 3.0)),
-    ("standby", 2, "Generator changeover board {n}", (1.0, 2.5)),
-    ("bank", 2, "Bank branch (tenant) {n}", (6, 12)),
+    ("office", 10, "Level {lvl:02d} {wing} - Offices", (9, 28)),
+    ("lecture", 5, "Lecture hall LH-{n}", (14, 45)),
+    ("lab", 3, "Computer laboratory {n}", (12, 30)),
+    ("server", 1, "Server room {n}", (20, 45)),
+    ("lift", 3, "Passenger lift bank {n}", (12, 30)),
+    ("hvac", 3, "Chiller / AHU plant {n}", (60, 150)),
+    ("pump", 1, "Water booster pumps {n}", (8, 25)),
+    ("lighting", 1, "Common-area and parking lighting {n}", (5, 18)),
+    ("cafe", 1, "Cafeteria and kitchen {n}", (15, 40)),
+    ("library", 1, "Library reading room {n}", (15, 35)),
+    ("security", 1, "Security and CCTV room {n}", (1.5, 3.0)),
 ]
 
 # Illustrative rates (KES). Shape follows the KPLC bill lines described at kplc.co.ke/knowyourbill: consumption, fuel cost charge,
@@ -195,13 +193,13 @@ def generate(out_dir: str | Path, end_day: date | None = None, seed: int = 11, w
         truth.append({"layer": "readings", "day": d.isoformat(), "kind": "spike", "meters": [mid], "start": "10:00", "end": "12:00", "held_out": hi == len(win_days),
                       "note": "lift drive fault"})
         d = weekday_in(lo, hi)                                                   # a stuck meter on a floor
-        mid = pick_meter("office", 5 if hi == len(win_days) else 9)
+        mid = pick_meter("office", 5 if hi == len(win_days) else 7)
         for s in range(26, 36):
             kw[mid][(d, s)] = 6.25
         truth.append({"layer": "readings", "day": d.isoformat(), "kind": "flatline", "meters": [mid], "start": "13:00", "end": "18:00", "held_out": hi == len(win_days),
                       "note": "meter reports a constant 6.25 kW"})
         d = weekday_in(lo, hi)                                                   # communications outage (readings missing)
-        mid = pick_meter("lecture", 2 if hi == len(win_days) else 4)
+        mid = pick_meter("lecture", 2 if hi == len(win_days) else 3)
         for s in range(20, 28):
             missing.add((mid, d, s))
         truth.append({"layer": "readings", "day": d.isoformat(), "kind": "gap", "meters": [mid], "start": "10:00", "end": "14:00", "held_out": hi == len(win_days),
@@ -220,12 +218,12 @@ def generate(out_dir: str | Path, end_day: date | None = None, seed: int = 11, w
         months.append((y, mo))
         y, mo = (y + 1, 1) if mo == 12 else (y, mo + 1)
     bills_by_month: dict[str, list[list]] = defaultdict(list)
-    rollover_meter = pick_meter("office", 16)
-    estimated_meters = {pick_meter("office", 3), pick_meter("office", 12), pick_meter("lecture", 6), pick_meter("cafe", 1), pick_meter("library", 0)}
-    high_meters = {pick_meter("office", 21): 1.45, pick_meter("lab", 2): 1.5, pick_meter("hvac", 3): 1.38}
-    low_meter = pick_meter("office", 30)
-    mismatch = {(pick_meter("office", 8), (2026, 9)), (pick_meter("lecture", 9), (2026, 10))}
-    recon_meters = {pick_meter("office", 14): 1.13, pick_meter("lecture", 11): 1.10, pick_meter("lab", 5): 0.88}
+    rollover_meter = pick_meter("office", 6)
+    estimated_meters = {pick_meter("office", 3), pick_meter("lecture", 3), pick_meter("cafe", 0), pick_meter("library", 0)}
+    high_meters = {pick_meter("office", 4): 1.45, pick_meter("lab", 1): 1.5, pick_meter("hvac", 1): 1.38}
+    low_meter = pick_meter("office", 0)
+    mismatch = {(pick_meter("office", 1), (2026, 9)), (pick_meter("lecture", 2), (2026, 10))}
+    recon_meters = {pick_meter("office", 8): 1.13, pick_meter("lecture", 0): 1.10, pick_meter("lab", 0): 0.88}
     last_month = months[-1]
     prev_month_of = lambda ym: (ym[0] - 1, 12) if ym[1] == 1 else (ym[0], ym[1] - 1)
     for m in meters:
@@ -297,6 +295,10 @@ def generate(out_dir: str | Path, end_day: date | None = None, seed: int = 11, w
             w.writerows(rows)
         bill_files.append(p.name)
 
+    # ---- Stage 4b: meter faults planted for the faulty-meter checks (own random generator: nothing above changes) ----
+    from . import sampledata_equipment as eq_data
+    fault_plan = eq_data.plant_meter_faults(meters, kw, missing, win_days, truth, random.Random(seed + 101))
+
     # ---- Stage 5: smart-meter files (by month) ----
     by_month: dict[str, list[list]] = defaultdict(list)
     for d in win_days:
@@ -318,14 +320,19 @@ def generate(out_dir: str | Path, end_day: date | None = None, seed: int = 11, w
     # ---- Stage 6: the meter list and a practice file ----
     with (out / "meters_register.csv").open("w", newline="") as fh:
         w = csv.writer(fh)
-        w.writerow(["meter_id", "label", "kplc_account", "meter_no", "location", "include_in_total"])
+        details = eq_data.meter_details(meters, random.Random(seed + 102))
+        extra_cols = ["meter_type", "status", "floor", "area_served", "serial_no", "manufacturer", "model", "phases", "rated_current_a", "ct_ratio",
+                      "accuracy_class", "comms", "install_date"]
+        w.writerow(["meter_id", "label", "kplc_account", "meter_no", "location", "include_in_total"] + extra_cols)
         for m in meters:
-            w.writerow([m["meter_id"], m["label"], m["account"], m["meter_no"], m["location"], "yes"])
+            w.writerow([m["meter_id"], m["label"], m["account"], m["meter_no"], m["location"], "yes"] + [details[m["meter_id"]][c] for c in extra_cols])
+    items = eq_data.write_equipment(out / "equipment_register.csv", meters, shape_sum, random.Random(seed + 103))
+    telemetry_files = eq_data.write_telemetry(out, meters, items, kw, win_days, missing, fault_plan, random.Random(seed + 104))
     _write_messy(out / "kplc_bills_messy_example.csv", meters, end_day)
     (out / "ground_truth_uon.json").write_text(json.dumps({"building": BUILDING, "end_day": end_day.isoformat(), "window_start": win_start.isoformat(),
                                                            "events": truth}, indent=2))
     return {"building": BUILDING, "meters": len(meters), "bill_files": bill_files, "meter_files": meter_files, "register": "meters_register.csv",
-            "messy": "kplc_bills_messy_example.csv", "start": win_start.isoformat(), "end": end_day.isoformat(), "events": len(truth),
+            "messy": "kplc_bills_messy_example.csv", "equipment": "equipment_register.csv", "telemetry_files": telemetry_files, "equipment_items": len(items), "start": win_start.isoformat(), "end": end_day.isoformat(), "events": len(truth),
             "bill_rows": sum(len(r) for r in bills_by_month.values())}
 
 

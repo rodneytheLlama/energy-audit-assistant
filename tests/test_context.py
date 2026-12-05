@@ -62,7 +62,7 @@ def test_billing_overview_adds_up_the_newest_month(uon):
     ov = insight.billing_overview(conn, s)
     m = bills.bill_months(conn)[0]
     row = conn.execute("SELECT COUNT(*) n, SUM(units_kwh) k, SUM(total_amount) a FROM bills WHERE substr(period_end,1,7)=?", (m,)).fetchone()
-    assert ov["month"] == m and ov["bills"] == row["n"] == 100
+    assert ov["month"] == m and ov["bills"] == row["n"] == 30
     assert ov["units_kwh"] == round(row["k"]) and ov["amount_kes"] == round(row["a"])
     assert ov["flagged"] == len([b for b in bills.bill_rows(conn, s, m) if b["severity"] == "warning"])
 

@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% from "_health.html" import hp, faultcard with context %}{% block title %}Meter health{% endblock %}{% block content %}
+{# PAGE: faulty-meter detection. Rule-based checks on stored readings and measurements; every finding shows the evidence behind it. #}
+<h1>Meter health</h1>
+<p class="lede">Every night's data is checked for signs that a meter, not the building, is at fault: no data, a stuck value, impossible voltage, frequency or power factor, or kW that disagrees with voltage × current × power factor.
+  {% if checked %}Last checked {{ checked|stamp }}.{% else %}Not checked yet.{% endif %}</p>
+<div class="scoreboard">
+  <a class="faulty" href="{{ url_for('meter_health', state='faulty') }}"><b>{{ counts.faulty }}</b><span>faulty (critical finding)</span></a>
+  <a class="suspect" href="{{ url_for('meter_health', state='suspect') }}"><b>{{ counts.suspect }}</b><span>to check (warnings)</span></a>
+  <a href="{{ url_for('meter_health', state='maintenance') }}"><b>{{ counts.maintenance }}</b><span>in maintenance</span></a>
+  <a href="{{ url_for('meters', health='ok') }}"><b>{{ counts.ok }}</b><span>healthy of {{ counts.total }}</span></a>
+</div>
+{% if can('faults.manage') %}<form method="post" action="{{ url_for('meter_health_run') }}" class="pager"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button class="btn primary">Check all meters now</button>{% if state %}<a href="{{ url_for('meter_health') }}">Show all</a>{% endif %}</form>{% endif %}
+{% for r in rows %}
+<section class="panel"><div class="top2 dayhead"><h2 class="sub">{{ hp(r.state) }} <a href="{{ url_for('meter_detail', mid=r.meter_id) }}">{{ r.meter_id }}</a> · {{ r.label }}{% if r.location %} <span class="muted">({{ r.location }})</span>{% endif %}</h2></div>
+  {% if r.faults %}<ul class="faultlist">{% for f in r.faults %}{{ faultcard(f, url_for('meter_health'), r.meter_id) }}{% endfor %}</ul>{% else %}<p class="muted">Marked for maintenance by hand. Readings from this meter are still stored.</p>{% endif %}
+</section>
+{% else %}<div class="panel"><p>{% if state %}No meters in this state.{% else %}No meter has a finding. Everything checked out.{% endif %}</p></div>{% endfor %}
+<details class="why"><summary>What each check looks for</summary>
+<div class="table-wrap"><table class="compact"><thead><tr><th>Check</th><th>What it means</th><th>What to do</th></tr></thead><tbody>
+{% for k, v in checks.items() %}<tr><td>{{ v[0] }}</td><td>{{ v[1] }}</td><td>{{ v[2] }}</td></tr>{% endfor %}</tbody></table></div></details>
+{% endblock %}

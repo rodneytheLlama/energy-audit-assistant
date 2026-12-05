@@ -1,0 +1,46 @@
+{% extends "base.html" %}{% from "_m.html" import csrf with context %}{% block title %}{{ e.name }}{% endblock %}{% block content %}
+{# PAGE: one piece of equipment: how much power it uses, through the day, with the electrical quantities when it is measured. #}
+{% if e.meter_id %}<p class="small">On meter <a href="{{ url_for('meter_detail', mid=e.meter_id) }}">{{ e.meter_id }} {{ e.meter_label }}</a></p>{% endif %}
+<div class="hello"><div><h1>{{ e.name }}</h1><p>{{ e.category }} · {{ e.area or 'no area set' }} · {{ e.qty }} unit{{ '' if e.qty == 1 else 's' }}. {% if e.monitored %}<span class="badge-meas">measured</span>{% else %}<span class="badge-est">estimate</span>{% endif %}</p></div></div>
+
+<div class="dgrid">
+  <section class="dc char c4"><h2>Power when running</h2><div class="big">{{ installed|num(2) }}<small>kW</small></div>
+    <p class="muted small">{{ e.qty }} × {{ e.rated_w|num(0) }} W{% if e.standby_w %}; {{ (e.qty * e.standby_w)|num(0) }} W on standby{% endif %}. This is the nameplate figure, not a measurement.</p></section>
+  <section class="dc c4"><h2>Energy used</h2><div class="big">{{ daily.wk|num(1) }}<small>kWh / weekday</small></div>
+    <p class="small muted">{{ daily.we|num(1) }} kWh on a weekend day · about {{ month|num(0) }} kWh in a month · about KES {{ (month * rate)|num(0) }} at KES {{ rate|num(1) }} per kWh.
+    {% if daily.standby_wk %}Of the weekday figure, {{ daily.standby_wk|num(1) }} kWh is standby.{% endif %}</p></section>
+  <section class="dc c4"><h2>Share of its meter</h2>{% if sib_share is not none %}<div class="big">{{ sib_share|num(0) }}<small>%</small></div><p class="small muted">of the itemised energy on {{ e.meter_id }} on a weekday.</p>{% else %}<p class="muted">Not attached to a meter.</p>{% endif %}</section>
+</div>
+
+<section class="panel"><h2>Estimated power through a weekday</h2><p class="muted small">Built from the pattern of use “{{ profiles.get(e.profile, e.profile) }}”. It shows when the item is likely to draw power; it is not a measurement.</p><figure class="chartbox">{{ est_chart }}</figure>
+  <details class="why"><summary>Weekend day</summary><figure class="chartbox">{{ est_chart_we }}</figure></details></section>
+
+{% if latest %}<section class="panel"><h2>Measured values</h2>
+  <div class="latest">{% for k, v in latest.items() if k in params %}<div><span>{{ params[k].label }}</span><b>{{ v.value|num(params[k].decimals) }} <small>{{ params[k].unit }}</small></b><span class="tag">{{ v.ts_utc|stamp }}{% if v.live %} · live{% endif %}</span></div>{% endfor %}</div>
+  {% if measured_day is not none %}<p>Over the last 24 hours of data it used about <strong>{{ measured_day|num(1) }} kWh</strong> <span class="badge-meas">measured</span>, against an estimate of {{ daily.wk|num(1) }} kWh.</p>{% endif %}
+  {% for f in figs %}<figure class="chartbox">{{ f.chart }}</figure>{% endfor %}</section>
+{% elif e.monitored %}<section class="panel"><p class="muted">This item has a metering channel but no measurements have arrived yet. Upload a measurement file with column “source” = {{ e.equipment_id }}, or send it through the live feed.</p></section>
+{% else %}<section class="panel"><h2>Voltage, current and power factor</h2><p class="muted">This item has no metering channel, so only the nameplate figures are known{% if e.voltage_v %} (nominal {{ e.voltage_v|num(0) }} V{% if e.power_factor %}, power factor {{ e.power_factor|num(2) }}{% endif %}){% endif %}. Tick “Has its own metering channel” below once a smart plug or sub-circuit meter is fitted.</p></section>{% endif %}
+
+{% if siblings %}<section class="panel"><h2>Other equipment on {{ e.meter_id }}</h2><ul>{% for i in siblings %}<li><a href="{{ url_for('equipment_detail', eid=i.equipment_id) }}">{{ i.name }}</a> <span class="muted">{{ i.wk_kwh|num(1) }} kWh / weekday</span></li>{% endfor %}</ul></section>{% endif %}
+
+{% if can('equipment.edit') %}
+<form method="post" action="{{ url_for('equipment_save', eid=e.equipment_id) }}" class="panel">{{ csrf() }}<h2>Edit</h2>
+  <div class="fgrid">
+    <label class="wide">Name<input name="name" value="{{ e.name }}" required maxlength="120"></label>
+    <label>Category<select name="category">{% for c in categories %}<option{% if e.category == c %} selected{% endif %}>{{ c }}</option>{% endfor %}</select></label>
+    <label>Meter<select name="meter_id"><option value="">None</option>{% for m in meters %}<option value="{{ m.meter_id }}"{% if e.meter_id == m.meter_id %} selected{% endif %}>{{ m.meter_id }} · {{ m.label[:28] }}</option>{% endfor %}</select></label>
+    <label>Area<input name="area" value="{{ e.area or '' }}" maxlength="80"></label>
+    <label>Quantity<input name="qty" type="number" min="1" value="{{ e.qty }}"></label>
+    <label>Running power, one unit (W)<input name="rated_w" type="number" min="0.1" step="any" value="{{ e.rated_w }}"></label>
+    <label>Standby power, one unit (W)<input name="standby_w" type="number" min="0" step="any" value="{{ e.standby_w }}"></label>
+    <label>Pattern of use<select name="profile">{% for k, v in profiles.items() %}<option value="{{ k }}"{% if e.profile == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+    <label>Voltage (V)<input name="voltage_v" value="{{ e.voltage_v or '' }}" inputmode="decimal"></label>
+    <label>Power factor<input name="power_factor" value="{{ e.power_factor or '' }}" inputmode="decimal"></label>
+    <input type="hidden" name="phases" value="{{ e.phases }}"><label class="check"><input type="checkbox" name="monitored" value="1"{% if e.monitored %} checked{% endif %}> Has its own metering channel</label>
+    <label class="wide">Notes<textarea name="notes" maxlength="500">{{ e.notes or '' }}</textarea></label>
+  </div><button class="btn primary">Save</button></form>
+<form method="post" action="{{ url_for('equipment_delete', eid=e.equipment_id) }}" class="panel noprint">{{ csrf() }}<h2>Delete</h2><p class="muted small">Removes the item and any measurements stored for it. Type <code>{{ e.equipment_id }}</code> to confirm.</p>
+  <div class="filters"><label>Equipment ID<input name="confirm" autocomplete="off"></label><button class="btn">Delete equipment</button></div></form>
+{% endif %}
+{% endblock %}

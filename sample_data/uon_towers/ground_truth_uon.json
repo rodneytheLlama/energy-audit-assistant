@@ -5,10 +5,10 @@
   "events": [
     {
       "layer": "readings",
-      "day": "2026-10-07",
+      "day": "2026-09-25",
       "kind": "night_baseload",
       "meters": [
-        "UT-068"
+        "UT-023"
       ],
       "start": "00:00",
       "end": "06:00",
@@ -17,10 +17,10 @@
     },
     {
       "layer": "readings",
-      "day": "2026-10-06",
+      "day": "2026-09-29",
       "kind": "spike",
       "meters": [
-        "UT-063"
+        "UT-021"
       ],
       "start": "10:00",
       "end": "12:00",
@@ -29,10 +29,10 @@
     },
     {
       "layer": "readings",
-      "day": "2026-10-09",
+      "day": "2026-09-24",
       "kind": "flatline",
       "meters": [
-        "UT-010"
+        "UT-008"
       ],
       "start": "13:00",
       "end": "18:00",
@@ -44,7 +44,7 @@
       "day": "2026-09-28",
       "kind": "gap",
       "meters": [
-        "UT-041"
+        "UT-014"
       ],
       "start": "10:00",
       "end": "14:00",
@@ -53,10 +53,10 @@
     },
     {
       "layer": "readings",
-      "day": "2026-10-15",
+      "day": "2026-11-11",
       "kind": "night_baseload",
       "meters": [
-        "UT-068"
+        "UT-023"
       ],
       "start": "00:00",
       "end": "06:00",
@@ -65,10 +65,10 @@
     },
     {
       "layer": "readings",
-      "day": "2026-10-20",
+      "day": "2026-10-14",
       "kind": "spike",
       "meters": [
-        "UT-063"
+        "UT-021"
       ],
       "start": "10:00",
       "end": "12:00",
@@ -77,7 +77,7 @@
     },
     {
       "layer": "readings",
-      "day": "2026-11-03",
+      "day": "2026-10-28",
       "kind": "flatline",
       "meters": [
         "UT-006"
@@ -89,15 +89,29 @@
     },
     {
       "layer": "readings",
-      "day": "2026-10-29",
+      "day": "2026-11-05",
       "kind": "gap",
       "meters": [
-        "UT-039"
+        "UT-013"
       ],
       "start": "10:00",
       "end": "14:00",
       "held_out": true,
       "note": "data logger offline"
+    },
+    {
+      "layer": "bills",
+      "meter": "UT-001",
+      "account": "90000101",
+      "month": "2026-10",
+      "kind": "low_bill"
+    },
+    {
+      "layer": "bills",
+      "meter": "UT-002",
+      "account": "90000102",
+      "month": "2026-09",
+      "kind": "readings_mismatch"
     },
     {
       "layer": "bills",
@@ -108,22 +122,50 @@
     },
     {
       "layer": "bills",
+      "meter": "UT-005",
+      "account": "90000105",
+      "month": "2026-10",
+      "kind": "high_bill"
+    },
+    {
+      "layer": "bills",
+      "meter": "UT-007",
+      "account": "90000107",
+      "month": "2026-04",
+      "kind": "meter_rollover"
+    },
+    {
+      "layer": "bills",
       "meter": "UT-009",
       "account": "90000109",
-      "month": "2026-09",
-      "kind": "readings_mismatch"
+      "month": "2026-11",
+      "kind": "bill_vs_smart_meter"
+    },
+    {
+      "layer": "bills",
+      "meter": "UT-011",
+      "account": "90000111",
+      "month": "2026-11",
+      "kind": "bill_vs_smart_meter"
     },
     {
       "layer": "bills",
       "meter": "UT-013",
       "account": "90000113",
       "month": "2026-10",
+      "kind": "readings_mismatch"
+    },
+    {
+      "layer": "bills",
+      "meter": "UT-014",
+      "account": "90000114",
+      "month": "2026-10",
       "kind": "estimated"
     },
     {
       "layer": "bills",
-      "meter": "UT-015",
-      "account": "90000115",
+      "meter": "UT-016",
+      "account": "90000116",
       "month": "2026-11",
       "kind": "bill_vs_smart_meter"
     },
@@ -131,78 +173,85 @@
       "layer": "bills",
       "meter": "UT-017",
       "account": "90000117",
-      "month": "2026-04",
-      "kind": "meter_rollover"
+      "month": "2026-10",
+      "kind": "high_bill"
     },
     {
       "layer": "bills",
+      "meter": "UT-024",
+      "account": "90000124",
+      "month": "2026-10",
+      "kind": "high_bill"
+    },
+    {
+      "layer": "bills",
+      "meter": "UT-028",
+      "account": "90000128",
+      "month": "2026-10",
+      "kind": "estimated"
+    },
+    {
+      "layer": "bills",
+      "meter": "UT-029",
+      "account": "90000129",
+      "month": "2026-10",
+      "kind": "estimated"
+    },
+    {
+      "layer": "meter_fault",
+      "meter": "UT-015",
+      "check": "silent",
+      "from": "2026-11-10",
+      "note": "no readings for the last 2.5 days"
+    },
+    {
+      "layer": "meter_fault",
+      "meter": "UT-018",
+      "check": "dead",
+      "from": "2026-11-11",
+      "note": "reads zero for two days"
+    },
+    {
+      "layer": "meter_fault",
+      "meter": "UT-010",
+      "check": "stuck",
+      "from": "2026-11-11",
+      "note": "frozen at 7.5 kW for 34 hours"
+    },
+    {
+      "layer": "meter_fault",
+      "meter": "UT-003",
+      "check": "power_balance",
+      "from": "2026-11-06",
+      "note": "CT ratio programmed twice too high: kW is 2.0x what V x I x PF give"
+    },
+    {
+      "layer": "meter_fault",
+      "meter": "UT-012",
+      "check": "voltage_range",
+      "from": "2026-11-09",
+      "note": "voltage input disconnected: reads about 3 V"
+    },
+    {
+      "layer": "meter_fault",
+      "meter": "UT-025",
+      "check": "voltage_range",
+      "from": "2026-11-10",
+      "note": "reads 478 V (over-voltage or faulty sensing)"
+    },
+    {
+      "layer": "meter_fault",
+      "meter": "UT-016",
+      "check": "frequency_range",
+      "from": "2026-11-10",
+      "note": "frequency reads 61.5 Hz"
+    },
+    {
+      "layer": "meter_fault",
       "meter": "UT-022",
-      "account": "90000122",
-      "month": "2026-10",
-      "kind": "high_bill"
-    },
-    {
-      "layer": "bills",
-      "meter": "UT-031",
-      "account": "90000131",
-      "month": "2026-10",
-      "kind": "low_bill"
-    },
-    {
-      "layer": "bills",
-      "meter": "UT-043",
-      "account": "90000143",
-      "month": "2026-10",
-      "kind": "estimated"
-    },
-    {
-      "layer": "bills",
-      "meter": "UT-046",
-      "account": "90000146",
-      "month": "2026-10",
-      "kind": "readings_mismatch"
-    },
-    {
-      "layer": "bills",
-      "meter": "UT-048",
-      "account": "90000148",
-      "month": "2026-11",
-      "kind": "bill_vs_smart_meter"
-    },
-    {
-      "layer": "bills",
-      "meter": "UT-052",
-      "account": "90000152",
-      "month": "2026-10",
-      "kind": "high_bill"
-    },
-    {
-      "layer": "bills",
-      "meter": "UT-055",
-      "account": "90000155",
-      "month": "2026-11",
-      "kind": "bill_vs_smart_meter"
-    },
-    {
-      "layer": "bills",
-      "meter": "UT-071",
-      "account": "90000171",
-      "month": "2026-10",
-      "kind": "high_bill"
-    },
-    {
-      "layer": "bills",
-      "meter": "UT-087",
-      "account": "90000187",
-      "month": "2026-10",
-      "kind": "estimated"
-    },
-    {
-      "layer": "bills",
-      "meter": "UT-091",
-      "account": "90000191",
-      "month": "2026-10",
-      "kind": "estimated"
+      "check": "power_factor",
+      "from": "2026-11-08",
+      "note": "CTs reversed: power factor reads 0.12"
     }
   ]
 }

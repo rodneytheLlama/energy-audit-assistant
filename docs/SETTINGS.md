@@ -83,6 +83,39 @@ Settings live in `config/settings.toml`, in a table named for the first part of 
 | `anomaly.flatline_intervals` | `8` intervals | 3 to 500 | console + file | Flag a meter that reports exactly the same value for at least this many consecutive intervals. |
 | `anomaly.flatline_ignore_below_kw` | `0.5` kW | 0 to 10000 | console + file | Constant readings below this level are treated as a normal 'off' state, not a fault. |
 
+## Faulty-meter checks
+
+| Setting | Default | Allowed | Where | What it does |
+|---|---|---|---|---|
+| `faults.lookback_days` | `14` days | 2 to 90 | console + file | How many days before the newest reading each meter is examined. |
+| `faults.silent_hours` | `6.0` h | 1 to 720 | console + file | A meter whose last reading is this much older than the newest reading in the building is reported as silent (communication or power failure). |
+| `faults.stuck_intervals` | `8` intervals | 3 to 500 | console + file | Same value for at least this many consecutive intervals while the load is above the 'ignore below' level. |
+| `faults.zero_kw` | `0.1` kW | 0 to 10 | console + file | A reading at or below this is treated as zero. |
+| `faults.zero_intervals` | `8` intervals | 3 to 500 | console + file | Zero readings for this many consecutive intervals while the meter's own usual level at that time is clearly above zero. |
+| `faults.nominal_voltage_3ph` | `400.0` V | 100 to 1000 | console + file | Line-to-line supply voltage for three-phase meters (Kenya: 415 V is also common; set what your meters report). |
+| `faults.nominal_voltage_1ph` | `230.0` V | 50 to 500 | console + file | Phase-to-neutral supply voltage for single-phase meters. |
+| `faults.voltage_tolerance_pct` | `10.0` % | 1 to 50 | console + file | Voltage further than this from nominal counts as out of range. |
+| `faults.frequency_tolerance_hz` | `1.0` Hz | 0.1 to 10 | console + file | Frequency further than this from 50 Hz counts as out of range. |
+| `faults.power_balance_pct` | `15.0` % | 2 to 100 | console + file | Reported kW is compared with voltage x current x power factor (x 1.732 for three-phase). A difference larger than this is a mismatch. |
+| `faults.min_share_pct` | `30.0` % | 5 to 100 | console + file | Electrical checks report a fault only when at least this share of the window's readings fail, so one noisy reading does not raise an alarm. |
+
+## Live readings
+
+| Setting | Default | Allowed | Where | What it does |
+|---|---|---|---|---|
+| `live.sample_seconds` | `60` s | 1 to 1800 | console + file | How often devices are expected to send a reading. Used to decide whether an interval has enough samples to be stored. |
+| `live.min_samples_pct` | `50.0` % | 10 to 100 | console + file | A live interval is turned into a stored reading only when at least this share of its expected samples arrived. Otherwise it is left as a gap, not guessed. |
+| `live.retention_hours` | `6` h | 1 to 168 | console + file | Raw samples are deleted after this long; the interval averages are kept permanently. |
+| `live.rollup` | `True` | true / false | console + file | Completed intervals of live meter data are added to the readings that daily reports use. Existing file data is never overwritten. |
+
+## Energy advice and targets
+
+| Setting | Default | Allowed | Where | What it does |
+|---|---|---|---|---|
+| `energy.tariff_fallback_kes` | `24.0` KES | 1 to 200 | console + file | Used to put a money value on savings only when no KPLC bills are loaded. With bills loaded, the price is worked out from them. |
+| `energy.pf_target` | `0.9` | 0.5 to 1 | console + file | Meters below this average power factor are listed with advice. Check your KPLC tariff for the surcharge threshold that applies to you. |
+| `energy.monthly_target_kwh` | `0.0` kWh | 0 to 1e+08 | console + file | Shown on the welcome page. 0 means: compare with last month instead. |
+
 ## AI summary
 
 | Setting | Default | Allowed | Where | What it does |

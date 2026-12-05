@@ -11,7 +11,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import auth, bills as billing, meterreg, reports, sampledata, sampledata_uon
+from . import advice, auth, bills as billing, equipment as eqm, faults, meterreg, periodic, reports, sampledata, sampledata_uon, telemetry
 from .analysis import BUILDING, analyse_all, analyse_days, days_to_refresh
 from .db import Ctx, audit
 from .ingest import import_csv, rebuild_days
@@ -155,6 +155,12 @@ def cmd_serve(a) -> int:
     s = ctx.base
     host, port = a.host or s["web.host"], a.port or s["web.port"]
     print(f"Serving on http://{host}:{port}  (development server; see docs/ADMIN_GUIDE.md for production)")
+    if getattr(a, "simulate", False):
+        import threading
+        from . import livesim
+        stop = threading.Event()
+        threading.Thread(target=livesim.run, args=(ctx, float(a.tick), stop), daemon=True).start()
+        print(f"Live simulator running: one reading per meter every {a.tick:g} s (marked 'simulator' everywhere it appears).")
     try:
         from waitress import serve  # type: ignore
         serve(app, host=host, port=port)
@@ -331,7 +337,7 @@ def cmd_meters(a) -> int:
 
 # demo: the quickest way to try the system. Manufactures pretend files, imports them, analyses them, writes summaries for the
 # latest days and (with --users) creates admin/analyst/viewer accounts with random passwords that are printed once.
-# Two scenarios: 'uon' (default) = University of Nairobi Towers, 100 meters each with a KPLC account, KPLC-style bills plus
+# Two scenarios: 'uon' (default) = University of Nairobi Towers, 30 meters each with a KPLC account, KPLC-style bills plus
 # recent smart-meter readings; 'science' = the original three-meter building (used by the tests and the evaluation).
 def cmd_demo(a) -> int:
     ctx = _ctx(a)
@@ -350,6 +356,9 @@ def cmd_demo(a) -> int:
             print(f"  imported bills {f}: {rep.rows_loaded} bills ({rep.status})")
         print(f"  consolidated CSV: {billing.export_consolidated(conn, s)}")
         files = info["meter_files"]
+        if info.get("equipment") and conn.execute("SELECT COUNT(*) c FROM equipment").fetchone()["c"] == 0:
+            added, upd, errs = eqm.import_list(conn, (out / info["equipment"]).read_bytes())
+            print(f"  itemised equipment: {added} items" + (f" ({len(errs)} rows skipped)" if errs else ""))
     else:
         info = sampledata.generate(out, days=a.days)
         print(f"Generated {len(info['files'])} sample files in {out}/ ({info['start']} to {info['end']}, {info['events']} injected faults).")
@@ -359,6 +368,12 @@ def cmd_demo(a) -> int:
         print(f"  imported {f}: {rep.rows_loaded} readings ({rep.status})")
     done = analyse_all(conn, s)
     print(f"Analysed {len(done)} days.")
+    if scenario == "uon":
+        for f in info.get("telemetry_files", []):
+            r = telemetry.import_telemetry_csv(conn, s, (out / f).read_bytes(), f, "demo")
+            print(f"  imported measurements {f}: {r.rep.accepted} values" + (f", {r.rep.rejected} rejected" if r.rep.rejected else ""))
+        res = faults.run(conn, s)
+        print(f"Meter health check: {res['found']} finding(s) across {faults.counts(conn)['total']} meters.")
     last = reports.latest_day(conn)
     if last:
         prov = make_provider(s, "template" if not a.ai else None)
@@ -373,6 +388,73 @@ def cmd_demo(a) -> int:
             auth.create_user(conn, name, name.capitalize(), pw, role, must_change=False)
             print(f"  demo user '{name}' ({role})  password: {pw}")
         print("Demo passwords are random and shown once. Delete demo users before real use.")
+    return 0
+
+
+# faults: run the faulty-meter checks now, or list what they found.
+def cmd_faults(a) -> int:
+    ctx = _ctx(a)
+    conn = ctx.connect()
+    s = ctx.settings(conn)
+    if a.action == "run":
+        res = faults.run(conn, s)
+        print(f"{res['found']} finding(s): {res['new']} new, {res['reopened']} reopened, {res['cleared']} cleared.")
+    h = faults.health(conn)
+    c = faults.counts(conn)
+    print(f"{c['faulty']} faulty, {c['suspect']} to check, {c['maintenance']} in maintenance, {c['ok']} healthy of {c['total']}.")
+    for mid, v in sorted(h.items()):
+        for f in v["faults"]:
+            print(f"  {mid}  {f['severity']:<8} {f['title']}: {f['message']}")
+    return 0
+
+
+# telemetry: load measurement files (voltage, current, power factor ...).
+def cmd_telemetry(a) -> int:
+    ctx = _ctx(a)
+    conn = ctx.connect()
+    s = ctx.settings(conn)
+    rc = 0
+    for f in a.files:
+        r = telemetry.import_telemetry_csv(conn, s, Path(f).read_bytes(), Path(f).name, a.user, dry_run=a.dry)
+        if r.fatal:
+            print(f"{f}: {r.fatal}")
+            rc = 1
+            continue
+        print(f"{f}: {r.rep.accepted} valid, {r.rep.rejected} rejected" + (f" {r.rep.problems}" if r.rep.problems else "") + (" (check only)" if a.dry else ""))
+    return rc
+
+
+# period: print the weekly or monthly report.
+def cmd_period(a) -> int:
+    from datetime import date
+    ctx = _ctx(a)
+    conn = ctx.connect()
+    s = ctx.settings(conn)
+    avail = periodic.periods(conn, a.kind)
+    if not avail:
+        print("No analysed days yet.")
+        return 1
+    start = date.fromisoformat(a.start) if a.start else avail[0]
+    rep = periodic.build(conn, s, a.kind, start)
+    if rep is None:
+        print("No data for that period.")
+        return 1
+    print(rep["label"])
+    for p in rep["narrative"]:
+        print(" ", p)
+    if a.csv:
+        Path(a.csv).write_text(periodic.csv_text(rep))
+        print(f"CSV written to {a.csv}")
+    return 0
+
+
+# advice: print the ranked recommendations.
+def cmd_advice(a) -> int:
+    ctx = _ctx(a)
+    conn = ctx.connect()
+    s = ctx.settings(conn)
+    for i, r in enumerate(advice.recommendations(conn, s), 1):
+        print(f"{i}. {r['title']}: about {r['kwh_month']:.0f} kWh a month (KES {r['kes_month']:.0f}). {r['finding']}")
     return 0
 
 
@@ -423,7 +505,12 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--day"); s.add_argument("--missing", action="store_true", help="every day without a verified summary"); s.add_argument("--limit", type=int, help="with --missing: only the newest N")
     s.add_argument("--provider", choices=["auto", "claude", "template", "simulated"]); s.add_argument("--show", action="store_true"); s.add_argument("--user", default="cli"); s.set_defaults(fn=cmd_summarise)
     s = sub.add_parser("report", help="print a day's figures and flags"); s.add_argument("--day"); s.set_defaults(fn=cmd_report)
-    s = sub.add_parser("serve", help="start the web application"); s.add_argument("--host"); s.add_argument("--port", type=int); s.set_defaults(fn=cmd_serve)
+    s = sub.add_parser("serve", help="start the web application"); s.add_argument("--host"); s.add_argument("--port", type=int)
+    s.add_argument("--simulate", action="store_true", help="also run the built-in live-data simulator"); s.add_argument("--tick", type=float, default=5.0, help="seconds between simulated readings"); s.set_defaults(fn=cmd_serve)
+    s = sub.add_parser("faults", help="faulty-meter checks: run them, or list findings"); s.add_argument("action", choices=["run", "list"], nargs="?", default="list"); s.set_defaults(fn=cmd_faults)
+    s = sub.add_parser("telemetry", help="load measurement files (voltage, current, power factor ...)"); s.add_argument("files", nargs="+"); s.add_argument("--dry", action="store_true"); s.add_argument("--user", default="cli"); s.set_defaults(fn=cmd_telemetry)
+    s = sub.add_parser("period", help="print a weekly or monthly report"); s.add_argument("kind", choices=["week", "month"]); s.add_argument("--start"); s.add_argument("--csv"); s.set_defaults(fn=cmd_period)
+    s = sub.add_parser("advice", help="print the ranked energy-saving recommendations"); s.set_defaults(fn=cmd_advice)
     s = sub.add_parser("users", help="manage users"); s.add_argument("action", choices=["list", "add", "reset", "unlock"]); s.add_argument("username", nargs="?")
     s.add_argument("--role", default="viewer"); s.add_argument("--name"); s.add_argument("--password"); s.set_defaults(fn=cmd_users)
     s = sub.add_parser("roles", help="list roles, or reset the built-in ones"); s.add_argument("action", choices=["list", "reset"], nargs="?", default="list"); s.set_defaults(fn=cmd_roles)

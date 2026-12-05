@@ -4,5 +4,3 @@ tzdata
 pytest>=8
 # Optional, production web server (used automatically when installed):
 # waitress>=3
-
-# shopping list of add-on tools (Flask, pytest)
