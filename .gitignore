@@ -1,6 +1,31 @@
-__pycache__/
-*.pyc
+# Virtual Environments
+venv/
 .venv/
-instance/
+env/
+ENV/
+
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Testing & Caches
 .pytest_cache/
-eval/results/reader_study/
+.cache/
+.coverage
+htmlcov/
+
+# Environment variables & Secrets (Flask)
+.env
+.env.local
+instance/
+
+# IDE / Editor settings
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS generated files
+.DS_Store
+Thumbs.db
