@@ -14,7 +14,7 @@ from typing import Any
 from .settings import SPEC_BY_KEY, SettingError, Settings, coerce, load_settings
 
 # Stored in the meta table so a future version of the program can tell how old a database file is.
-SCHEMA_VERSION = 3          # 3 = meter register details, equipment, measurements, live samples, meter faults, API tokens (older databases are upgraded automatically)
+SCHEMA_VERSION = 4          # 4 = summary_attempts (every draft logged); 3 = meter register details, equipment, measurements, live samples, meter faults, API tokens (older databases are upgraded automatically)
 
 # ---- Step 1: the schema (the list of shelves in the pantry) ----
 # Tables, in the order they appear below:
@@ -29,6 +29,7 @@ SCHEMA_VERSION = 3          # 3 = meter register details, equipment, measurement
 #   daily_metrics        - the scales' results: totals, peak demand, baselines per day and per meter
 #   data_gaps, anomalies - missing-data stretches, and smoke-alarm alerts (UNIQUE stops duplicates)
 #   summaries            - the AI-written summaries, with the verifier's verdict stored as JSON
+#   summary_attempts     - every draft behind each summary (failed ones too), with the verifier's verdict per draft
 #   roles, role_permissions, users, settings_overrides, audit_log - who may do what, and a record of it
 # CREATE ... IF NOT EXISTS makes this safe to run every start-up. The CREATE INDEX lines are like
 # index tabs on a recipe binder: they make look-ups by day or import quick.
@@ -178,6 +179,22 @@ CREATE TABLE IF NOT EXISTS summaries(
   input_tokens INTEGER, output_tokens INTEGER
 );
 CREATE INDEX IF NOT EXISTS ix_summaries_day ON summaries(day, id);
+
+-- Every draft the writer produced for a summary, in order, with what the verifier said about it. The summaries table keeps only
+-- the text that was finally used; this table keeps the whole history (including AI drafts that failed and were replaced by the
+-- template), so findings about hallucinated numbers can be reconstructed afterwards. role: draft | fallback.
+CREATE TABLE IF NOT EXISTS summary_attempts(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  summary_id INTEGER NOT NULL REFERENCES summaries(id) ON DELETE CASCADE,
+  attempt INTEGER NOT NULL, role TEXT NOT NULL DEFAULT 'draft',
+  provider TEXT NOT NULL, model TEXT, prompt_sha TEXT,
+  ok INTEGER NOT NULL DEFAULT 0,
+  n_numbers INTEGER NOT NULL DEFAULT 0, n_unsupported INTEGER NOT NULL DEFAULT 0,
+  summary_json TEXT, verification_json TEXT, error TEXT,
+  input_tokens INTEGER, output_tokens INTEGER, latency_ms INTEGER,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_attempts_summary ON summary_attempts(summary_id, attempt);
 
 -- The electrical quantities the system understands (voltage, current, ...). A row here is all it takes to accept a new one.
 CREATE TABLE IF NOT EXISTS parameters(

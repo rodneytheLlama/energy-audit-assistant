@@ -29,7 +29,7 @@ from ..db import Ctx, audit, now_iso
 from ..ingest import import_csv
 from ..settings import SECTIONS, SPECS, SPEC_BY_KEY, SettingError, coerce, cross_check
 from ..summary.engine import generate_summary
-from ..summary.providers import ClaudeProvider, make_provider
+from ..summary.providers import ClaudeProvider, GeminiProvider, make_provider
 from . import md, navmap
 
 # Small patterns used to validate text that arrives in the URL or a form, so that odd input is rejected early:
@@ -261,7 +261,7 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
         summ = rep["summary"] if "summaries.view" in g.perms else None
         ids = {a["id"]: a for a in rep["anomalies"]}
         return render_template("day.html", r=rep, profile=profile, trend=trend_svg, summ=summ, anomaly_by_id=ids,
-                               BUILDING=BUILDING, provider=("Claude" if make_provider(g.s).name == "claude" else "template"))
+                               BUILDING=BUILDING, provider={"claude": "Claude", "gemini": "Gemini"}.get(make_provider(g.s).name, "template"))
 
     # FRONT PAGE: the first thing anyone sees, before signing in. It explains the workflow with an animated block diagram and has the
     # 'Get started' button. It shows no data from the database (it is public), only the building and organisation names.
@@ -698,7 +698,7 @@ def create_app(config: str | Path | None = None, ctx: Ctx | None = None) -> Flas
         prov = make_provider(g.s).name
         overrides = c.execute("SELECT COUNT(*) n FROM settings_overrides").fetchone()["n"]
         recent = c.execute("SELECT * FROM summaries ORDER BY id DESC LIMIT 12").fetchall()
-        return render_template("admin_home.html", st=stats, provider=prov, key_set=ClaudeProvider.available(), cfg=str(base.source or "built-in defaults"),
+        return render_template("admin_home.html", st=stats, provider=prov, keys={'claude': ClaudeProvider.available(), 'gemini': GeminiProvider.available()}, cfg=str(base.source or "built-in defaults"),
                                overrides=overrides, recent=recent, db=str(ctx.db_path))
 
     # Re-do all measurements and flags (needed after changing thresholds that are stored in the database).

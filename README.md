@@ -1,30 +1,76 @@
-# Energy Audit Assistant — snapshot 9
+# Energy audit assistant
 
-Daily energy reports for **University of Nairobi Towers** from smart-meter CSV files. Readings are validated, energy and peak demand are computed and stored in SQLite, anomalies are flagged by rules, and a plain-English summary is written in which **every number is checked against the database** before it is shown.
+Daily energy reports from smart-meter CSV files, with anomalies flagged and a plain-English summary in which **every number is checked against the database** before it is shown.
 
-## New in snapshot 9: day-by-day dashboard
-The dashboard (`/home`) now moves through the historical data one day at a time, starting at the newest.
-- **Oldest · Previous · Latest · Next** buttons, a date picker, and a draggable strip of every day's total energy
-- Arrow keys step a day; Home and End jump to the oldest and newest
-- The whole page follows the date: load bars, gauge, KPIs, month-to-date, comparison with the day before, flags and equipment shares animate into the new values
-- Shareable links: `/home?day=YYYY-MM-DD`; works without JavaScript; respects reduced-motion settings
-- JSON behind it: `GET /home/data?day=YYYY-MM-DD`
+Built for **University of Nairobi Towers**: 30 meters, each with its own Kenya Power and Lighting Company (KPLC) account. Facilities staff upload smart-meter exports and KPLC bills, and read one clear page per day.
 
-Everything from v3 is included: faulty-meter detection, meter management, equipment detail, analytics and advice, weekly and monthly reports, live feed, animated front page, consistent navigation.
+## What it does
+
+- **Validates** uploads: units, gaps, duplicates, impossible values, bad timestamps. Nothing is silently fixed.
+- **Computes** interval energy (kWh), peak demand (kW), load factor, overnight baseload and data coverage, and stores readings in SQLite.
+- **Flags anomalies** with editable rule-based thresholds against a typical level for the same kind of day.
+- **Summarises** each day in plain English with structured JSON output. An independent checker compares every number with the database. A failing draft is retried, then replaced by a template summary; unverified text is never published.
+- **Reads KPLC bills.** Bill files are matched to meters by account number, checked (units per day against the meter's own history, estimated readings, reading arithmetic, comparison with the smart meter) and written to one consolidated CSV (`bills_consolidated.csv`).
+- **Add and remove meters in the app** (Meters page), singly or from a CSV list. Removal shows what will be lost and asks you to type the meter ID.
+- **Report and summary show the building context:** the largest meters of the day, the newest KPLC bills added up, and each meter's account and latest bill. The summary's new figures go through the same database check.
+- **Front page** with an animated block diagram of how the data flows; the button there opens the daily report.
+- **Web app with roles.** The administrator controls users, roles, permissions and settings. The user side has fewer privileges, editable by the administrator at any time.
 
 ## Quick start
+
 ```
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-python -m energyaudit demo --users     # sample data and three demo accounts
-python -m energyaudit serve            # http://127.0.0.1:8080
+python -m energyaudit demo --users      # UoN Towers sample data (30 meters, 8 months of bills) and three demo accounts
+python -m energyaudit serve             # http://127.0.0.1:8080
 ```
-Set `ANTHROPIC_API_KEY` for AI summaries; without it a template summary is used.
+
+For real use: `python -m energyaudit init --admin yourname`. For AI summaries set `GEMINI_API_KEY` (Google AI Studio) or `ANTHROPIC_API_KEY`; without a key the built-in template is used and everything else works. With both set, 'auto' prefers Claude; choose explicitly with `summary.provider` or `python -m energyaudit summarise --provider gemini`. Keys live only in the environment, never in the settings file or database.
+
+## New in the second round
+
+Home dashboard, faulty-meter detection (`/meters/health`), per-meter details, 660 itemised equipment with power per item, analytics with ranked advice, weekly and monthly reports, a live feed (`/live`, `POST /api/v1/readings`, `serve --simulate`) and an animated front page. Details and limits: `docs/EXTENSIONS.md`. New commands: `faults run`, `telemetry FILE`, `period week|month`, `advice`.
+
+## Documentation
+
+| For | File | Also in the app |
+|---|---|---|
+| Report readers | `docs/USER_GUIDE.md` | Help |
+| Maintainers and the administrator | `docs/ADMIN_GUIDE.md` | Admin > Maintenance guide |
+| Every setting | `docs/SETTINGS.md` | Admin > Settings reference |
+| How it works and why | `docs/DESIGN.md` | |
+| Evidence and its limits | `docs/EVALUATION.md` | |
+| Second-round features: request → build → test map | `docs/EXTENSIONS.md` | |
+| Two-reader comparison protocol | `docs/READER_STUDY.md` | |
+
+## Layout
+
+```
+config/settings.toml   deployment settings
+energyaudit/           application code (engine, summary/, web/)
+tests/                 automated tests
+eval/                  hallucination evaluation and reader-study tools
+docs/                  documentation
+sample_data/           synthetic data with known injected faults (`uon_towers` = the 30-meter University of Nairobi Towers sample used by the demo and the evaluation)
+instance/              database and keys (created at run time; never share)
+```
 
 ## Tests
-`python -m pytest -q` — 224 passing.
 
-## Docs
-`docs/EXTENSIONS.md` (includes the day navigation notes), plus the user, admin, settings, design and evaluation guides in `docs/`.
+```
+python -m pytest -q
+```
 
-Stack: Python, Flask, SQLite. Sample data is synthetic.
+## Honest status
+
+- The number guard is tested against a simulated writer and tampered text. The hallucination rate of the real model is **not yet measured** (needs an API key): `python eval/run_hallucination_eval.py --gemini` (or `--claude`).
+- The two-reader comparison needs two real readers: see `docs/READER_STUDY.md`. No results exist yet.
+- The guard checks numbers, not explanations. See `docs/DESIGN.md`.
+- All sample data is synthetic, including KPLC account numbers, meter numbers and tariff rates. KPLC does not publish a CSV bill format: the headings accepted are inferred from its printed bill and are matched by meaning. Real bills usually arrive as PDF or portal statements and must first be exported or transcribed to CSV (`sample_data/uon_towers/kplc_bills_messy_example.csv` shows the tolerance).
+- The evaluation runs on the University of Nairobi Towers sample (30 meters, 60 days of half-hourly readings, the last 30 days held out). The automated unit tests use a separate tiny three-meter fixture (`config/examples/science_building.toml`) purely for speed.
+
+
+The dashboard has day-by-day navigation (Oldest, Previous, Latest, Next, date picker); see docs/EXTENSIONS.md.
+
+
+**Snapshot 10** adds a Gemini writer and a full draft log: every draft behind every summary (including failed AI drafts), with the checker's verdict per figure, is kept in the database and in each evaluation run, and exports to CSV (`python -m energyaudit export-summaries`, `python eval/export_log.py`). See docs/EVALUATION.md, "What is recorded".

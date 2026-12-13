@@ -20,7 +20,7 @@ import pytest
 
 from energyaudit.summary import engine
 from energyaudit.summary.facts import build_facts
-from energyaudit.summary.providers import ClaudeProvider, ProviderError, ProviderResult, SimulatedProvider, TemplateProvider
+from energyaudit.summary.providers import ClaudeProvider, GeminiProvider, ProviderError, ProviderResult, SimulatedProvider, TemplateProvider
 from energyaudit.summary.schema import check_shape
 from energyaudit.summary.verify import verify_summary
 
@@ -443,6 +443,124 @@ def test_claude_failures_become_provider_errors(loaded, monkeypatch):
     conn.close()
 
 
+# ---------------------------------------------------------------- the Gemini provider (network faked, no key or cost)
+# What we WOULD send: the schema rides in generationConfig, the key only in the x-goog-api-key header (not URL, not body),
+# the rules and style note are in systemInstruction, feedback is passed along; the reply text is parsed as the summary.
+def test_gemini_request_and_parse(loaded, monkeypatch):
+    import urllib.request
+    ctx, *_ = loaded
+    conn = ctx.connect()
+    s = ctx.settings(conn).replace({"summary.style_notes": "Keep it brief."})
+    facts = build_facts(conn, s, CRIT_DAY)
+    seen = {}
+
+    def fake(req, timeout=None):
+        seen["req"], seen["timeout"] = req, timeout
+        return FakeResp({"candidates": [{"content": {"parts": [{"text": "thinking...", "thought": True}, {"text": json.dumps(good_of(facts, s))}]}, "finishReason": "STOP"}],
+                         "usageMetadata": {"promptTokenCount": 800, "candidatesTokenCount": 250}, "modelVersion": "gemini-test-001"})
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    monkeypatch.setenv("GEMINI_API_KEY", "gm-test-123")
+    res = GeminiProvider(s).generate(facts, s, feedback="Previous draft failed: ...")
+    body = json.loads(seen["req"].data)
+    assert seen["req"].get_header("X-goog-api-key") == "gm-test-123" and "gm-test-123" not in json.dumps(body) and "gm-test-123" not in seen["req"].full_url
+    assert seen["req"].full_url.endswith(f"/v1beta/models/{s['summary.gemini_model']}:generateContent") and seen["timeout"] == s["summary.timeout_seconds"]
+    fmt = body["generationConfig"]["responseFormat"]["text"]
+    assert fmt["mimeType"] == "APPLICATION_JSON" and fmt["schema"]["additionalProperties"] is False and "headline" in fmt["schema"]["required"]
+    sysm = body["systemInstruction"]["parts"][0]["text"]
+    assert "copied exactly from the fact sheet" in sysm and "Keep it brief." in sysm
+    assert "Previous draft failed" in body["contents"][0]["parts"][0]["text"]
+    assert res.model == "gemini-test-001" and res.input_tokens == 800 and res.output_tokens == 250 and not check_shape(res.summary)
+    conn.close()
+
+
+# If the server rejects the newer field names (HTTP 400) the older spelling is tried once; other errors are not retried.
+def test_gemini_falls_back_to_older_field_names_once(loaded, monkeypatch):
+    import io
+    import urllib.error
+    import urllib.request
+    ctx, *_ = loaded
+    conn = ctx.connect()
+    s = ctx.settings(conn)
+    facts = build_facts(conn, s, CRIT_DAY)
+    bodies = []
+
+    def fake(req, timeout=None):
+        bodies.append(json.loads(req.data))
+        if len(bodies) == 1:
+            raise urllib.error.HTTPError(req.full_url, 400, "bad", {}, io.BytesIO(b"unknown field responseFormat"))
+        return FakeResp({"candidates": [{"content": {"parts": [{"text": json.dumps(good_of(facts, s))}]}}]})
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    res = GeminiProvider(s).generate(facts, s)
+    assert len(bodies) == 2 and "responseFormat" in bodies[0]["generationConfig"] and bodies[1]["generationConfig"]["responseMimeType"] == "application/json"
+    assert not check_shape(res.summary)
+    conn.close()
+
+
+# Every kind of failure becomes a clean ProviderError: rate limit, no route, blocked prompt, empty/cut-off/invalid JSON, no key.
+def test_gemini_failures_become_provider_errors(loaded, monkeypatch):
+    import io
+    import urllib.error
+    import urllib.request
+    ctx, *_ = loaded
+    conn = ctx.connect()
+    s = ctx.settings(conn)
+    facts = build_facts(conn, s, CRIT_DAY)
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    monkeypatch.setattr(GeminiProvider, "RETRIES", 0)
+
+    def reply(payload):
+        monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=None: FakeResp(payload))
+
+    def boom(exc):
+        def f(req, timeout=None):
+            raise exc
+        monkeypatch.setattr(urllib.request, "urlopen", f)
+    boom(urllib.error.HTTPError("u", 429, "rate", {}, io.BytesIO(b"quota")))
+    with pytest.raises(ProviderError, match="HTTP 429"):
+        GeminiProvider(s).generate(facts, s)
+    boom(urllib.error.URLError("no route"))
+    with pytest.raises(ProviderError, match="Could not reach"):
+        GeminiProvider(s).generate(facts, s)
+    reply({"promptFeedback": {"blockReason": "SAFETY"}})
+    with pytest.raises(ProviderError, match="SAFETY"):
+        GeminiProvider(s).generate(facts, s)
+    reply({"candidates": [{"content": {"parts": []}, "finishReason": "MAX_TOKENS"}]})
+    with pytest.raises(ProviderError, match="MAX_TOKENS"):
+        GeminiProvider(s).generate(facts, s)
+    reply({"candidates": [{"content": {"parts": [{"text": '{"headline": "cut off'}]}, "finishReason": "MAX_TOKENS"}]})
+    with pytest.raises(ProviderError, match="max_tokens"):
+        GeminiProvider(s).generate(facts, s)
+    reply({"candidates": [{"content": {"parts": [{"text": "not json"}]}}]})
+    with pytest.raises(ProviderError, match="valid JSON"):
+        GeminiProvider(s).generate(facts, s)
+    monkeypatch.delenv("GEMINI_API_KEY")
+    with pytest.raises(ProviderError, match="GEMINI_API_KEY"):
+        GeminiProvider(s).generate(facts, s)
+    conn.close()
+
+
+# A Gemini reply is as untrusted as any other: one wrong number is caught by the engine, retried with feedback, and what is
+# stored records the writer and model.
+def test_gemini_wrong_number_is_caught_and_record_names_the_writer(loaded, monkeypatch):
+    import urllib.request
+    ctx, *_ = loaded
+    conn = ctx.connect()
+    s = ctx.settings(conn)
+    facts = build_facts(conn, s, CRIT_DAY)
+    bad = good_of(facts, s)
+    bad["overview"] += " That is 1234.5 kWh more than usual."
+    replies = [bad, good_of(facts, s)]
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=None: FakeResp(
+        {"candidates": [{"content": {"parts": [{"text": json.dumps(replies.pop(0))}]}}]}))
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    rec = engine.generate_summary(conn, s, CRIT_DAY, "t", provider=GeminiProvider(s))
+    assert rec["verified"] and rec["attempts"] == 2 and rec["provider"] == "gemini" and rec["model"] == s["summary.gemini_model"]
+    row = conn.execute("SELECT provider, model FROM summaries WHERE id=?", (rec["id"],)).fetchone()
+    assert (row["provider"], row["model"]) == ("gemini", s["summary.gemini_model"])
+    conn.close()
+
+
 # 'auto' picks the template without an API key and Claude with one; a named provider always wins.
 def test_provider_selection(loaded, monkeypatch):
     from energyaudit.summary.providers import make_provider
@@ -452,6 +570,12 @@ def test_provider_selection(loaded, monkeypatch):
     assert make_provider(s).name == "template"
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
     assert make_provider(s).name == "claude" and make_provider(s, "template").name == "template"
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    assert make_provider(s).name == "template"
+    monkeypatch.setenv("GEMINI_API_KEY", "g")
+    assert make_provider(s).name == "gemini" and make_provider(s, "gemini").name == "gemini"
 
 
 # The 'swap' blind spot: today's peak and the typical peak are BOTH real numbers, but quoting the typical one AS today's must
@@ -495,4 +619,151 @@ def test_whole_numbers_must_be_whole_in_the_database(loaded):
     assert ok(f"There were {facts['counts']['critical']} critical flags.")
     assert not ok("There were 97 critical flags.")
     assert not ok("That is 112% of typical.") and not ok("About 98 percent of the usual level.")
+    conn.close()
+
+
+# A rate limit (429) is waited out and retried, then succeeds; the pause is faked so the test is instant.
+def test_gemini_retries_rate_limits(loaded, monkeypatch):
+    import io
+    import urllib.request
+    from energyaudit.summary import providers
+    ctx, *_ = loaded
+    conn = ctx.connect()
+    s = ctx.settings(conn)
+    facts = build_facts(conn, s, CRIT_DAY)
+    calls, naps = [], []
+
+    def fake(req, timeout=None):
+        calls.append(1)
+        if len(calls) < 3:
+            raise urllib.error.HTTPError(req.full_url, 429, "slow down", {}, io.BytesIO(b"quota"))
+        return FakeResp({"candidates": [{"content": {"parts": [{"text": json.dumps(good_of(facts, s))}]}}]})
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    monkeypatch.setattr(providers.time, "sleep", naps.append)
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    res = GeminiProvider(s).generate(facts, s)
+    assert len(calls) == 3 and naps == [8, 16] and not check_shape(res.summary)
+    conn.close()
+
+
+# ---------------------------------------------------------------- the draft log (every attempt is kept, for the write-up)
+# Remove a stored test summary again; its draft rows go with it (ON DELETE CASCADE), so the shared fixture database stays clean.
+def _forget(conn, rec):
+    conn.execute("DELETE FROM summaries WHERE id=?", (rec["id"],))
+    conn.commit()
+
+
+def _attempts(conn, rec):
+    return [dict(r) for r in conn.execute("SELECT * FROM summary_attempts WHERE summary_id=? ORDER BY id", (rec["id"],))]
+
+
+# SCENARIO: bad draft, then a good one. EXPECTED: both drafts are saved, in order; the failed one keeps its text, its unsupported
+# figure count and the verifier's reason; the good one is marked ok. Tokens and timing are recorded per draft.
+def test_every_draft_is_logged_including_the_failed_one(loaded):
+    ctx, *_ = loaded
+    conn = ctx.connect()
+    s = ctx.settings(conn)
+    rec = engine.generate_summary(conn, s, CRIT_DAY, "t", provider=Script(bad_of, good_of), store=True)
+    a = _attempts(conn, rec)
+    assert [(x["attempt"], x["role"], x["ok"]) for x in a] == [(1, "draft", 0), (2, "draft", 1)]
+    assert a[0]["n_unsupported"] >= 1 and "317.9" in a[0]["summary_json"] and "317.9" in a[0]["verification_json"]
+    assert a[1]["n_unsupported"] == 0 and a[0]["model"] == "script" and a[0]["input_tokens"] == 10 and a[0]["latency_ms"] >= 0
+    assert "317.9" not in conn.execute("SELECT summary_json FROM summaries WHERE id=?", (rec["id"],)).fetchone()[0]       # the stored summary is the clean one
+    assert len(rec["attempt_log"]) == 2
+    _forget(conn, rec)
+    conn.close()
+
+
+# SCENARIO: every draft fails and the template takes over. EXPECTED: the AI drafts are still on record (this used to be lost), plus one
+# 'fallback' row for the template text that was actually published.
+def test_failed_ai_drafts_survive_a_template_fallback(loaded):
+    ctx, *_ = loaded
+    conn = ctx.connect()
+    s = ctx.settings(conn)
+    rec = engine.generate_summary(conn, s, CRIT_DAY, "t", provider=Script(bad_of), store=True)
+    a = _attempts(conn, rec)
+    assert [(x["role"], x["provider"], x["ok"]) for x in a] == [("draft", "scripted", 0)] * 3 + [("fallback", "template", 1)]
+    assert all("317.9" in x["summary_json"] for x in a[:3]) and "317.9" not in a[3]["summary_json"]
+    assert conn.execute("SELECT provider FROM summaries WHERE id=?", (rec["id"],)).fetchone()[0] == "template"
+    _forget(conn, rec)
+    conn.close()
+
+
+# A failed API call is logged as a draft with the error text and no summary, then the next attempt carries on.
+def test_provider_error_is_logged_as_an_attempt(loaded):
+    ctx, *_ = loaded
+    conn = ctx.connect()
+    s = ctx.settings(conn)
+    rec = engine.generate_summary(conn, s, CRIT_DAY, "t", provider=Script(ProviderError("HTTP 529 overloaded"), good_of), store=True)
+    a = _attempts(conn, rec)
+    assert a[0]["ok"] == 0 and "529" in a[0]["error"] and a[0]["summary_json"] is None and a[0]["n_numbers"] == 0
+    assert a[1]["ok"] == 1 and a[1]["error"] is None
+    _forget(conn, rec)
+    conn.close()
+
+
+# store=False (dry runs) writes nothing, but still hands back the attempt log so a caller can keep it somewhere else.
+def test_dry_run_writes_no_rows_but_returns_the_log(loaded):
+    ctx, *_ = loaded
+    conn = ctx.connect()
+    s = ctx.settings(conn)
+    before = conn.execute("SELECT COUNT(*) FROM summary_attempts").fetchone()[0]
+    rec = engine.generate_summary(conn, s, CRIT_DAY, "t", provider=Script(bad_of, good_of), store=False)
+    assert len(rec["attempt_log"]) == 2 and conn.execute("SELECT COUNT(*) FROM summary_attempts").fetchone()[0] == before
+    conn.close()
+
+
+# Real model drafts carry a fingerprint of the exact instructions used. Same instructions, same fingerprint; any change to the rules,
+# style notes or form changes it. The template and test writers have no prompt, so they get none.
+def test_prompt_fingerprint_ties_drafts_to_the_instructions(loaded):
+    from energyaudit.summary.providers import prompt_fingerprint
+    ctx, *_ = loaded
+    conn = ctx.connect()
+    s = ctx.settings(conn)
+    assert prompt_fingerprint(s) == prompt_fingerprint(s) and len(prompt_fingerprint(s)) == 12
+    assert prompt_fingerprint(s) != prompt_fingerprint(s.replace({"summary.style_notes": "Keep it brief."}))
+    p = Script(good_of)
+    p.name = "gemini"
+    rec = engine.generate_summary(conn, s, CRIT_DAY, "t", provider=p, store=True)
+    assert _attempts(conn, rec)[0]["prompt_sha"] == prompt_fingerprint(s)
+    _forget(conn, rec)
+    rec = engine.generate_summary(conn, s, CRIT_DAY, "t", provider=Script(good_of), store=True)
+    assert _attempts(conn, rec)[0]["prompt_sha"] is None
+    _forget(conn, rec)
+    conn.close()
+
+
+# The page's data source (latest_summary) carries a compact attempt list for the 'How this was checked' panel.
+def test_latest_summary_lists_its_attempts(loaded):
+    ctx, *_ = loaded
+    conn = ctx.connect()
+    s = ctx.settings(conn)
+    rec = engine.generate_summary(conn, s, CRIT_DAY, "t", provider=Script(bad_of, good_of), store=True)
+    d = engine.latest_summary(conn, CRIT_DAY)
+    assert d["id"] == rec["id"] and [(r["attempt"], r["ok"]) for r in d["attempt_rows"]] == [(1, 0), (2, 1)]
+    _forget(conn, rec)
+    conn.close()
+
+
+# SCENARIO: one summary with a bad first draft and a template fallback, exported to CSV. EXPECTED: the four files exist; the failed
+# figure appears in figures.csv marked unsupported with the checker's reason; conditions.csv reports the first-draft rate.
+def test_csv_export_matches_the_database(loaded, tmp_path):
+    import csv
+    from energyaudit.summary.export import export_many
+    ctx, *_ = loaded
+    conn = ctx.connect()
+    s = ctx.settings(conn)
+    rec = engine.generate_summary(conn, s, CRIT_DAY, "exporttest", provider=Script(bad_of), store=True)
+    counts = export_many([("r1", ctx.db_path)], tmp_path, label_like="exporttest")
+    assert counts["summaries"] == 1 and counts["attempts"] == 4
+    rd = lambda n: list(csv.DictReader((tmp_path / f"{n}.csv").open(encoding="utf-8")))       # noqa: E731
+    summ, att, fig, cond = rd("summaries"), rd("attempts"), rd("figures"), rd("conditions")
+    assert summ[0]["provider"] == "template" and summ[0]["fallback_used"] == "1" and summ[0]["condition"] == "exporttest"
+    assert [a["role"] for a in att] == ["draft", "draft", "draft", "fallback"] and att[0]["ok"] == "0" and "317.9" in att[0]["problems"]
+    bad = [f for f in fig if f["supported"] == "0"]
+    assert bad and all(f["role"] == "draft" and "317.9" in f["text"] for f in bad) and "does not match" in bad[0]["reason"]
+    c = cond[0]
+    assert c["summaries"] == "1" and c["fell_back_to_template"] == "1" and int(c["first_draft_unsupported"]) >= 1
+    assert float(c["first_draft_figure_rate_pct"]) > 0 and c["first_draft_pass_pct"] == "0.0" and c["final_unsupported"] == "0"
+    _forget(conn, rec)
     conn.close()

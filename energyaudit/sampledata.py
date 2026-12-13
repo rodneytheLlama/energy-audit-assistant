@@ -1,7 +1,7 @@
 """Synthetic smart-meter data for the demo, the tests and the evaluation.
 
 Three meters (a main incomer plus HVAC and lighting sub-meters) at 15-minute resolution for a
-university science building.  Known faults are injected on purpose and written to
+small test-fixture building (NOT University of Nairobi Towers, whose data comes from sampledata_uon.py).  Known faults are injected on purpose and written to
 ``ground_truth.json`` so the detector can be scored against them.  The data is entirely invented.
 
 The last 30 days are the *held-out* period used by the evaluation; thresholds and prompts are

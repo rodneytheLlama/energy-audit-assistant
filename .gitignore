@@ -15,10 +15,32 @@ __pycache__/
 .coverage
 htmlcov/
 
-# Environment variables & Secrets (Flask)
+# Environment variables, API keys & Secrets
 .env
-.env.local
+.env.*
+!.env.example
+*.pem
+*.key
+*secret*
+*credentials*
+*token*
 instance/
+demo_logins.txt
+
+# Local Databases, Logs & Evaluation Run Artifacts
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.log
+eval/results/runs/
+command output
+
+# Temporary Helper Scripts & Backups
+fix_commits.sh
+push_snapshot10.sh
+*.bak
 
 # IDE / Editor settings
 .vscode/

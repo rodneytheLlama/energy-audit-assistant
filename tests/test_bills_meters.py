@@ -249,7 +249,8 @@ def test_old_database_is_upgraded(tmp_path):
     cols = {r["name"] for r in c.execute("PRAGMA table_info(meters)")}
     assert {"kplc_account", "meter_no", "location"} <= cols
     assert c.execute("SELECT label FROM meters").fetchone()[0] == "Old meter"
-    assert c.execute("SELECT COUNT(*) FROM bills").fetchone()[0] == 0 and c.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == "3"
+    assert c.execute("SELECT COUNT(*) FROM bills").fetchone()[0] == 0 and c.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == "4"
+    assert c.execute("SELECT COUNT(*) FROM summary_attempts").fetchone()[0] == 0        # the draft-history table appears on upgrade
 
 
 # ------------------------------------------------------------------ the University of Nairobi Towers sample

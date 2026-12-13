@@ -64,9 +64,9 @@ G_FAULT, G_LIVE, G_ENERGY = "Faulty-meter checks", "Live readings", "Energy advi
 # the system can be told.
 SPECS: list[Spec] = [
     # ---- site -------------------------------------------------------------
-    Spec("building.organisation", "str", "Example University", "Organisation",
+    Spec("building.organisation", "str", "University of Nairobi", "Organisation",
          "Name shown in report headers and exports.", G_SITE, ui=True),
-    Spec("building.name", "str", "Science & Engineering Building", "Building name",
+    Spec("building.name", "str", "University of Nairobi Towers", "Building name",
          "Name of the building the meters belong to.", G_SITE, ui=True),
     Spec("building.timezone", "tz", "UTC", "Time zone",
          "IANA name such as Europe/London. Decides where one 'day' starts and ends, and how "
@@ -195,9 +195,10 @@ SPECS: list[Spec] = [
     # ---- AI summary -------------------------------------------------------
     # AI summary dials. 'auto' means: use Claude if an API key is present, otherwise the safe template writer.
     Spec("summary.provider", "choice", "auto", "Summary writer",
-         "'auto' uses Claude when ANTHROPIC_API_KEY is set, otherwise the built-in template. "
-         "'simulated' is for testing only.", G_SUM, choices=("auto", "claude", "template", "simulated"), ui=True),
+         "'auto' uses Claude when ANTHROPIC_API_KEY is set, else Gemini when GEMINI_API_KEY is set, otherwise the built-in template. "
+         "'simulated' is for testing only.", G_SUM, choices=("auto", "claude", "gemini", "template", "simulated"), ui=True),
     Spec("summary.model", "str", "claude-sonnet-5-5", "Claude model", "Model identifier used when the writer is Claude.", G_SUM, ui=True),
+    Spec("summary.gemini_model", "str", "gemini-flash-latest", "Gemini model", "Model identifier used when the writer is Gemini. 'gemini-flash-latest' is an alias that Google moves to newer models; every summary records the exact version that answered (modelVersion). For a publication, pin a specific version.", G_SUM, ui=True),
     Spec("summary.max_attempts", "int", 3, "Attempts before fallback",
          "If a summary fails verification the model is asked again (with the problems listed) up to this many times.", G_SUM, min=1, max=6, ui=True),
     Spec("summary.fallback_to_template", "bool", True, "Fall back to template",
@@ -210,6 +211,7 @@ SPECS: list[Spec] = [
     Spec("summary.max_tokens", "int", 1500, "Maximum output tokens", "Upper limit on the model's reply length.", G_SUM, min=300, max=8000),
     Spec("summary.timeout_seconds", "int", 60, "API timeout", "Give up on a model call after this long.", G_SUM, min=5, max=300, unit="s"),
     Spec("summary.api_base", "str", "https://api.anthropic.com", "API base URL", "Change only when using a proxy or gateway.", G_SUM),
+    Spec("summary.gemini_api_base", "str", "https://generativelanguage.googleapis.com", "Gemini API base URL", "Change only when using a proxy or gateway.", G_SUM),
     # ---- web --------------------------------------------------------------
     # Web server and security dials (sessions, lock-out after repeated wrong passwords, password length).
     Spec("web.host", "str", "127.0.0.1", "Listen address", "Use 0.0.0.0 to accept connections from other machines (put HTTPS in front).", G_WEB),

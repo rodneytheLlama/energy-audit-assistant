@@ -2,6 +2,7 @@
 
 template   deterministic, no network; the control condition and the safe fallback
 claude     Anthropic Messages API, structured output via a forced tool call (schema in schema.py)
+gemini     Google Gemini API (generateContent), structured output via a response schema (same schema.py)
 simulated  a stand-in that writes fluent prose and makes *seeded, realistic* numeric mistakes.
            It exists so the verifier and the retry loop can be tested without an API key or cost.
            It is NOT evidence about any real model.
@@ -12,9 +13,11 @@ simulated  a stand-in that writes fluent prose and makes *seeded, realistic* num
 # IMPORTANT: no writer is trusted. Whatever it returns is checked by verify.py before anyone sees it.
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import random
+import time
 import urllib.error
 import urllib.request
 import zlib
@@ -146,6 +149,13 @@ Rules that cannot be relaxed:
 """
 
 
+# A short fingerprint of everything that instructs the model (rules, form, admin style notes). It is stored with every draft so
+# results can be tied to the exact prompt that produced them; change one word of the rules and the fingerprint changes.
+def prompt_fingerprint(settings: Settings) -> str:
+    blob = SYSTEM_PROMPT + "\n" + (settings["summary.style_notes"] or "") + "\n" + json.dumps(SUMMARY_SCHEMA, sort_keys=True)
+    return hashlib.sha256(blob.encode()).hexdigest()[:12]
+
+
 # The REAL AI writer. It sends the fact sheet to the Claude API over plain HTTPS (no extra library needed)
 # and FORCES the reply to come back through a 'tool call' whose input must match our form (SUMMARY_SCHEMA).
 # That is what 'structured output' means here: fixed, labelled boxes rather than free text.
@@ -193,6 +203,103 @@ class ClaudeProvider:
                 u = data.get("usage", {})
                 return ProviderResult(block["input"], self.model, u.get("input_tokens"), u.get("output_tokens"))
         raise ProviderError("The model did not return the structured summary.")
+
+
+# =========================================================================== gemini
+# A second REAL AI writer, for people with a Google AI Studio key. It does the same job as ClaudeProvider: send the
+# fact sheet, get back the fixed form (SUMMARY_SCHEMA). The difference is only HOW the form is enforced: Gemini has no
+# 'forced tool call'; instead the request carries the schema and asks for a JSON reply that matches it.
+# The key is read from GEMINI_API_KEY (or GOOGLE_API_KEY) and travels only in a header, never in the URL or body.
+# Whatever comes back is still untrusted: the engine runs check_shape + verify_summary exactly as for any other writer.
+GEMINI_KEY_VARS = ("GEMINI_API_KEY", "GOOGLE_API_KEY")
+
+
+def _gemini_key() -> str:
+    for v in GEMINI_KEY_VARS:
+        if os.environ.get(v):
+            return os.environ[v]
+    return ""
+
+
+class GeminiProvider:
+    name = "gemini"
+
+    def __init__(self, settings: Settings):
+        self.s = settings
+        self.model = settings["summary.gemini_model"]
+        self.key = _gemini_key()
+
+    @staticmethod
+    def available() -> bool:
+        return bool(_gemini_key())
+
+    # Two spellings of 'reply as JSON matching this schema'. Google's current docs use responseFormat.text; the older
+    # responseMimeType/responseJsonSchema pair is kept as a fallback in case the server rejects the first.
+    @staticmethod
+    def _formats(max_tokens: int) -> list[dict]:
+        return [{"maxOutputTokens": max_tokens, "temperature": 0.2,
+                 "responseFormat": {"text": {"mimeType": "APPLICATION_JSON", "schema": SUMMARY_SCHEMA}}},
+                {"maxOutputTokens": max_tokens, "temperature": 0.2,
+                 "responseMimeType": "application/json", "responseJsonSchema": SUMMARY_SCHEMA}]
+
+    # Free keys are rate limited (HTTP 429) and busy servers answer 503. Wait and try again a few times before giving up, so a
+    # rate limit does not get recorded as a failed summary. Set RETRIES = 0 to turn this off.
+    RETRIES = 3
+    BACKOFF_SECONDS = 8
+
+    def _post(self, url: str, body: dict, timeout: int) -> dict:
+        req = urllib.request.Request(url, data=json.dumps(body).encode(),
+                                     headers={"content-type": "application/json", "x-goog-api-key": self.key})
+        for k in range(self.RETRIES + 1):
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as r:
+                    return json.loads(r.read())
+            except urllib.error.HTTPError as e:
+                if e.code in (429, 503) and k < self.RETRIES:
+                    time.sleep(self.BACKOFF_SECONDS * (2 ** k))
+                    continue
+                raise
+
+    def generate(self, facts: dict, settings: Settings, feedback: str | None = None, attempt: int = 1) -> ProviderResult:
+        if not self.key:
+            raise ProviderError("GEMINI_API_KEY is not set.")
+        system = SYSTEM_PROMPT + "\nThere is no tool to call here: reply with one JSON object that matches the required schema."
+        if settings["summary.style_notes"]:
+            system += "\nAdditional style notes from the administrator (they never override the rules above): " + settings["summary.style_notes"]
+        user = "FACT SHEET\n" + json.dumps(facts, indent=1, ensure_ascii=False)
+        if feedback:
+            user += "\n\n" + feedback
+        url = f"{settings['summary.gemini_api_base'].rstrip('/')}/v1beta/models/{self.model}:generateContent"
+        data = None
+        for i, cfg in enumerate(self._formats(settings["summary.max_tokens"])):
+            body = {"systemInstruction": {"parts": [{"text": system}]},
+                    "contents": [{"role": "user", "parts": [{"text": user}]}], "generationConfig": cfg}
+            try:
+                data = self._post(url, body, settings["summary.timeout_seconds"])
+                break
+            except urllib.error.HTTPError as e:
+                detail = e.read().decode(errors="replace")[:300]
+                if e.code == 400 and i == 0:        # maybe the server does not know the newer field names: try the older ones once
+                    continue
+                raise ProviderError(f"Gemini API returned HTTP {e.code}: {detail}") from None
+            except (urllib.error.URLError, TimeoutError, OSError) as e:
+                raise ProviderError(f"Could not reach the Gemini API: {e}") from None
+        cands = (data or {}).get("candidates") or []
+        if not cands:
+            why = ((data or {}).get("promptFeedback") or {}).get("blockReason", "no candidates returned")
+            raise ProviderError(f"Gemini returned no answer ({why}).")
+        c = cands[0]
+        text = "".join(p.get("text", "") for p in (c.get("content") or {}).get("parts", []) if not p.get("thought"))
+        if not text.strip():
+            raise ProviderError(f"Gemini returned no text (finish reason: {c.get('finishReason', 'unknown')}).")
+        try:
+            summary = json.loads(text)
+        except json.JSONDecodeError:
+            why = " The reply was cut off: raise summary.max_tokens." if c.get("finishReason") == "MAX_TOKENS" else ""
+            raise ProviderError("Gemini did not return valid JSON." + why) from None
+        u = data.get("usageMetadata", {})
+        # 'gemini-flash-latest' is an alias, so record the version that actually answered (modelVersion) when the server says.
+        return ProviderResult(summary, data.get("modelVersion") or self.model, u.get("promptTokenCount"), u.get("candidatesTokenCount"))
 
 
 # =========================================================================== simulated
@@ -282,13 +389,16 @@ class SimulatedProvider:
                               self.model, notes=sorted(active))
 
 
-# Pick the writer: 'auto' means Claude if a key exists, otherwise the template. 'simulated' is for tests only.
+# Pick the writer: 'auto' means Claude if its key exists, else Gemini if its key exists, else the template.
+# A named provider always wins. 'simulated' is for tests only.
 def make_provider(settings: Settings, name: str | None = None):
     name = name or settings["summary.provider"]
     if name == "auto":
-        name = "claude" if ClaudeProvider.available() else "template"
+        name = "claude" if ClaudeProvider.available() else "gemini" if GeminiProvider.available() else "template"
     if name == "claude":
         return ClaudeProvider(settings)
+    if name == "gemini":
+        return GeminiProvider(settings)
     if name == "simulated":
         return SimulatedProvider(error_rate=float(os.environ.get("ENERGYAUDIT_SIM_RATE", "0.35")))
     return TemplateProvider()

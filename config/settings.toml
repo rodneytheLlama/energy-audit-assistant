@@ -9,7 +9,7 @@
 # BUILDING: names shown in the app's header and reports, and the time zone used for 'local' days, times and clock-change days.
 [building]
 organisation = "University of Nairobi"
-name         = "University of Nairobi Towers"      # or "University of Nairobi American Wing"
+name         = "University of Nairobi Towers"
 timezone     = "Africa/Nairobi"              # East Africa Time (UTC+3). After changing it run: python -m energyaudit rebuild
 
 # DATA RULES (the inspector's checklist): the meters' reading interval, whether timestamps mark the start or end of an interval,
@@ -81,14 +81,15 @@ flatline_ignore_below_kw = 0.5
 # AI SUMMARY: which writer to use (auto = Claude if a key exists, else the template), the model name, how many tries the verifier allows,
 # whether to fall back to the template, automatic writing for new days, and optional style notes.
 [summary]
-provider = "auto"                            # auto | claude | template | simulated
-model    = "claude-sonnet-5-5"
+provider = "auto"                            # auto | claude | gemini | template | simulated
+model    = "claude-sonnet-5-5"                # used when the writer is Claude
+gemini_model = "gemini-flash-latest"          # used when the writer is Gemini; for a publication pin a dated version (each summary records the exact one used)
 max_attempts = 3
 fallback_to_template = true
 auto_generate = true
 auto_generate_max_days = 3
 style_notes = ""
-# The API key is NEVER stored here. Set the environment variable ANTHROPIC_API_KEY.
+# API keys are NEVER stored here. Set the environment variable GEMINI_API_KEY or ANTHROPIC_API_KEY.
 
 # WEBSITE: address and port, sign-in session length, whether cookies need HTTPS, lock-out rule (attempts / minutes) and minimum password length.
 [web]

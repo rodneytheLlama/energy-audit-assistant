@@ -11,9 +11,11 @@
   <div><dt>Database size</dt><dd class="num">{{ st.db_mb }} MB</dd></div>
 </dl>
 <section class="panel"><h2>Summary writer</h2>
-  <p>Currently using <strong>{{ 'Claude' if provider == 'claude' else 'the built-in template' }}</strong>
-  {% if provider == 'claude' %}(model {{ S['summary.model'] }}){% endif %}.
-  The API key is read from the server's <code>ANTHROPIC_API_KEY</code> environment variable: <strong>{{ 'found' if key_set else 'not set' }}</strong>. It is never shown or stored here.</p>
+  <p>Currently using <strong>{{ 'Claude' if provider == 'claude' else 'Gemini' if provider == 'gemini' else 'the built-in template' }}</strong>
+  {% if provider == 'claude' %}(model {{ S['summary.model'] }}){% elif provider == 'gemini' %}(model {{ S['summary.gemini_model'] }}){% endif %}.
+  API keys are read from the server's environment and are never shown or stored here:
+  <code>ANTHROPIC_API_KEY</code> <strong>{{ 'found' if keys.claude else 'not set' }}</strong> ·
+  <code>GEMINI_API_KEY</code> <strong>{{ 'found' if keys.gemini else 'not set' }}</strong>.</p>
   <p class="muted">Summaries that failed verification and were never published: {{ st.unverified }} · replaced by the template after failing: {{ st.fallbacks }}.</p>
   {% if recent %}<div class="table-wrap"><table class="compact"><thead><tr><th>When</th><th>Day</th><th>Writer</th><th class="r">Attempts</th><th class="r">Figures</th><th class="r">Unsupported</th><th>Outcome</th></tr></thead><tbody>
   {% for x in recent %}<tr><td>{{ x.created_at|stamp }}</td><td>{{ x.day|shortdate }}</td><td>{{ x.provider }}{% if x.mode == 'raw' %} (unchecked){% endif %}</td><td class="r num">{{ x.attempts }}</td><td class="r num">{{ x.n_numbers }}</td><td class="r num">{{ x.n_unsupported }}</td>

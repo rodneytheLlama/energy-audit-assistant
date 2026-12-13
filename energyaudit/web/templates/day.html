@@ -41,6 +41,11 @@
     <details class="why"><summary>How this was checked</summary>
       <p>Every number, time and date in the text was compared with the stored figures for this day, to the precision it is written. References to flags must exist, every critical flag must be covered, and the status must match the flags.</p>
       <p class="muted small">Writer: {{ summ.provider }}{% if summ.model %} ({{ summ.model }}){% endif %} · attempts: {{ summ.attempts }} · fallback: {{ 'yes' if summ.fallback_used else 'no' }}</p>
+      {% if summ.attempt_rows %}<p class="muted small">Every draft is kept on record, including drafts that failed the check:</p>
+      <div class="table-wrap"><table class="compact"><thead><tr><th>Draft</th><th>Writer</th><th>Result</th><th class="r">Figures not supported</th></tr></thead><tbody>
+      {% for a in summ.attempt_rows %}<tr><td class="num">{{ a.attempt }}{% if a.role == 'fallback' %} (fallback){% endif %}</td><td>{{ a.provider }}{% if a.model %} ({{ a.model }}){% endif %}</td>
+        <td>{% if a.error %}No answer: {{ a.error[:80] }}{% elif a.ok %}Passed the check{% else %}Failed the check{% endif %}</td><td class="r num">{{ a.n_unsupported if not a.error else '–' }}</td></tr>{% endfor %}
+      </tbody></table></div>{% endif %}
       <div class="table-wrap"><table class="compact"><thead><tr><th>Figure</th><th>Where</th><th>Result</th></tr></thead><tbody>
       {% for n in summ.verification.numbers %}<tr><td class="num">{{ n.text }}</td><td>{{ n.field }}</td><td>{{ 'matches the database' if n.supported else 'NOT SUPPORTED' }}</td></tr>{% endfor %}
       </tbody></table></div>
@@ -52,7 +57,7 @@
   {% if can('summaries.generate') %}
   <form method="post" action="{{ url_for('make_summary', day=r.day) }}" class="inline gen">{{ csrf() }}
     <button class="btn">{{ 'Write it again' if summ else 'Write summary' }}</button>
-    <span class="hint">Uses {{ provider }}. {% if provider == 'Claude' %}The text is checked before it is saved.{% endif %}</span>
+    <span class="hint">Uses {{ provider }}. {% if provider != 'template' %}The text is checked before it is saved.{% endif %}</span>
   </form>{% endif %}
 </section>
 {% endif %}

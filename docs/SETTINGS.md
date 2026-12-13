@@ -9,8 +9,8 @@ Settings live in `config/settings.toml`, in a table named for the first part of 
 
 | Setting | Default | Allowed | Where | What it does |
 |---|---|---|---|---|
-| `building.organisation` | `Example University` | text | console + file | Name shown in report headers and exports. |
-| `building.name` | `Science & Engineering Building` | text | console + file | Name of the building the meters belong to. |
+| `building.organisation` | `University of Nairobi` | text | console + file | Name shown in report headers and exports. |
+| `building.name` | `University of Nairobi Towers` | text | console + file | Name of the building the meters belong to. |
 | `building.timezone` | `UTC` | IANA zone name | file only | IANA name such as Europe/London. Decides where one 'day' starts and ends, and how CSV timestamps without an offset are read. After changing it run `energyaudit rebuild`. |
 
 ## Data handling
@@ -120,8 +120,9 @@ Settings live in `config/settings.toml`, in a table named for the first part of 
 
 | Setting | Default | Allowed | Where | What it does |
 |---|---|---|---|---|
-| `summary.provider` | `auto` | auto, claude, template, simulated | console + file | 'auto' uses Claude when ANTHROPIC_API_KEY is set, otherwise the built-in template. 'simulated' is for testing only. |
+| `summary.provider` | `auto` | auto, claude, gemini, template, simulated | console + file | 'auto' uses Claude when ANTHROPIC_API_KEY is set, else Gemini when GEMINI_API_KEY is set, otherwise the built-in template. 'simulated' is for testing only. |
 | `summary.model` | `claude-sonnet-5-5` | text | console + file | Model identifier used when the writer is Claude. |
+| `summary.gemini_model` | `gemini-flash-latest` | text | console + file | Model identifier used when the writer is Gemini. 'gemini-flash-latest' is an alias that Google moves to newer models; every summary records the exact version that answered (modelVersion). For a publication, pin a specific version. |
 | `summary.max_attempts` | `3` | 1 to 6 | console + file | If a summary fails verification the model is asked again (with the problems listed) up to this many times. |
 | `summary.fallback_to_template` | `True` | true / false | console + file | If every attempt fails verification, publish the deterministic template summary instead. |
 | `summary.auto_generate` | `True` | true / false | console + file | Create summaries automatically for the newest days in an upload. |
@@ -130,6 +131,7 @@ Settings live in `config/settings.toml`, in a table named for the first part of 
 | `summary.max_tokens` | `1500` | 300 to 8000 | file only | Upper limit on the model's reply length. |
 | `summary.timeout_seconds` | `60` s | 5 to 300 | file only | Give up on a model call after this long. |
 | `summary.api_base` | `https://api.anthropic.com` | text | file only | Change only when using a proxy or gateway. |
+| `summary.gemini_api_base` | `https://generativelanguage.googleapis.com` | text | file only | Change only when using a proxy or gateway. |
 
 ## Web application
 

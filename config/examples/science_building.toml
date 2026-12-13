@@ -1,6 +1,6 @@
 # =============================================================================
-#  EXAMPLE settings: the three-meter science building used by the automated tests and the evaluation.
-#  (The settings the application actually runs with are in config/settings.toml.)
+#  TEST FIXTURE settings: a tiny three-meter building that keeps the automated tests fast. It is NOT the building this project is about:
+#  the application and the evaluation use University of Nairobi Towers (config/settings.toml).
 #  Energy Audit Assistant - deployment settings
 #  Edit this file, then restart the application.  Every key is documented in
 #  docs/SETTINGS.md.  Thresholds marked "editable in the admin console" can also be
@@ -74,7 +74,7 @@ flatline_ignore_below_kw = 0.5
 # AI SUMMARY: which writer to use (auto = Claude if a key exists, else the template), the model name, how many tries the verifier allows,
 # whether to fall back to the template, automatic writing for new days, and optional style notes.
 [summary]
-provider = "auto"                            # auto | claude | template | simulated
+provider = "auto"                            # auto | claude | gemini | template | simulated
 model    = "claude-sonnet-5-5"
 max_attempts = 3
 fallback_to_template = true

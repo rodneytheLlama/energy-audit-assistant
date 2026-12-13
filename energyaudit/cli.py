@@ -119,6 +119,8 @@ def cmd_summarise(a) -> int:
             continue
         print(f"{d}: {'published' if rec['verified'] else 'NOT published'} · writer {rec['provider']} · attempts {rec['attempts']} · "
               f"{rec['n_numbers']} figures checked · {rec['n_unsupported']} unsupported" + (" · fell back to template" if rec["fallback_used"] else ""))
+        for err in rec["verification"].get("provider_errors", []):
+            print(f"    writer error: {err}")
         if a.show and rec["verified"]:
             sm = rec["summary"]
             print(f"\n  {sm['headline']}\n  {sm['overview']}\n  Data: {sm['data_quality']}\n")
@@ -338,7 +340,7 @@ def cmd_meters(a) -> int:
 # demo: the quickest way to try the system. Manufactures pretend files, imports them, analyses them, writes summaries for the
 # latest days and (with --users) creates admin/analyst/viewer accounts with random passwords that are printed once.
 # Two scenarios: 'uon' (default) = University of Nairobi Towers, 30 meters each with a KPLC account, KPLC-style bills plus
-# recent smart-meter readings; 'science' = the original three-meter building (used by the tests and the evaluation).
+# recent smart-meter readings; 'science' = a tiny three-meter fixture kept only for quick experiments (the tests build their own copy).
 def cmd_demo(a) -> int:
     ctx = _ctx(a)
     scenario = a.scenario
@@ -458,6 +460,16 @@ def cmd_advice(a) -> int:
     return 0
 
 
+# export-summaries: write every stored summary, every draft behind it and every checked figure to CSV files (for the write-up).
+def cmd_export_summaries(a) -> int:
+    from .summary.export import export_many
+    ctx = _ctx(a)
+    ctx.connect().close()           # opening applies any pending schema upgrade, so an older database can be exported too
+    counts = export_many([("app", ctx.db_path)], a.out, label_like=a.label, days=(a.from_day, a.to_day) if a.from_day and a.to_day else None)
+    print(f"Wrote to {a.out}: " + ", ".join(f"{k}.csv ({n} rows)" for k, n in counts.items()))
+    return 0
+
+
 # docs: regenerate docs/SETTINGS.md from the master settings list so the written reference can never drift
 # from the code.
 def cmd_docs(a) -> int:
@@ -503,7 +515,7 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("analyse", help="recompute metrics and anomalies for every day"); s.set_defaults(fn=cmd_analyse)
     s = sub.add_parser("summarise", help="write verified summaries")
     s.add_argument("--day"); s.add_argument("--missing", action="store_true", help="every day without a verified summary"); s.add_argument("--limit", type=int, help="with --missing: only the newest N")
-    s.add_argument("--provider", choices=["auto", "claude", "template", "simulated"]); s.add_argument("--show", action="store_true"); s.add_argument("--user", default="cli"); s.set_defaults(fn=cmd_summarise)
+    s.add_argument("--provider", choices=["auto", "claude", "gemini", "template", "simulated"]); s.add_argument("--show", action="store_true"); s.add_argument("--user", default="cli"); s.set_defaults(fn=cmd_summarise)
     s = sub.add_parser("report", help="print a day's figures and flags"); s.add_argument("--day"); s.set_defaults(fn=cmd_report)
     s = sub.add_parser("serve", help="start the web application"); s.add_argument("--host"); s.add_argument("--port", type=int)
     s.add_argument("--simulate", action="store_true", help="also run the built-in live-data simulator"); s.add_argument("--tick", type=float, default=5.0, help="seconds between simulated readings"); s.set_defaults(fn=cmd_serve)
@@ -528,10 +540,13 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--sub-meter", action="store_true", help="add: does not count towards the building total"); s.add_argument("--yes", action="store_true", help="remove: confirm")
     s.add_argument("--user", default="cli"); s.set_defaults(fn=cmd_meters)
     s = sub.add_parser("demo", help="generate sample data, import it and analyse it")
-    s.add_argument("--scenario", choices=["uon", "science"], default="uon", help="uon = University of Nairobi Towers (default); science = the original three-meter building")
+    s.add_argument("--scenario", choices=["uon", "science"], default="uon", help="uon = University of Nairobi Towers (default); science = tiny three-meter test fixture")
     s.add_argument("--out", help="folder for the generated files"); s.add_argument("--days", type=int, default=120, help="science scenario only"); s.add_argument("--summaries", type=int, default=30)
     s.add_argument("--users", action="store_true", help="also create demo admin/analyst/viewer accounts"); s.add_argument("--ai", action="store_true", help="use the configured writer instead of the template")
     s.set_defaults(fn=cmd_demo)
+    s = sub.add_parser("export-summaries", help="write stored summaries, drafts and checked figures to CSV files")
+    s.add_argument("--out", default="summary_export"); s.add_argument("--label", help="only summaries whose created_by matches (SQL LIKE)")
+    s.add_argument("--from-day", dest="from_day"); s.add_argument("--to-day", dest="to_day"); s.set_defaults(fn=cmd_export_summaries)
     s = sub.add_parser("docs", help="regenerate docs/SETTINGS.md from the code"); s.add_argument("--out", default=str(ROOT / "docs" / "SETTINGS.md")); s.set_defaults(fn=cmd_docs)
 
     # Run the chosen command. Settings errors become a friendly message (exit code 2); Ctrl+C exits quietly.

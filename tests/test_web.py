@@ -302,3 +302,25 @@ def test_security_headers_and_no_inline_script(env):
     assert "frame-ancestors 'none'" in r.headers["Content-Security-Policy"] and r.headers["X-Content-Type-Options"] == "nosniff"
     html = r.get_data(as_text=True)
     assert "<script>" not in html and "style=" not in html                    # CSP-clean: no inline script or style
+
+
+# The 'How this was checked' panel lists every draft, including an AI draft that failed and the template that replaced it.
+def test_day_page_lists_failed_drafts(env):
+    from energyaudit.summary.engine import generate_summary
+    from energyaudit.summary.facts import build_facts
+    from energyaudit.summary.providers import ProviderResult, TemplateProvider
+    app, ctx, sample, info = env
+
+    class AlwaysWrong:
+        name, model = "gemini", "test-model"
+
+        def generate(self, facts, settings, feedback=None, attempt=1):
+            sm = TemplateProvider().generate(facts, settings).summary
+            sm["overview"] += " Savings of 317.9 kWh were possible."
+            return ProviderResult(sm, "test-model", 10, 5)
+    conn = ctx.connect()
+    generate_summary(conn, ctx.settings(conn), info["end"], "t", provider=AlwaysWrong())
+    conn.close()
+    html = as_user(env, "admin").get(f"/day/{info['end']}").get_data(as_text=True)
+    assert "Every draft is kept on record" in html and html.count("Failed the check") == 3 and "(fallback)" in html and "Passed the check" in html
+    assert "gemini (test-model)" in html
