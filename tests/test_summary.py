@@ -767,3 +767,36 @@ def test_csv_export_matches_the_database(loaded, tmp_path):
     assert float(c["first_draft_figure_rate_pct"]) > 0 and c["first_draft_pass_pct"] == "0.0" and c["final_unsupported"] == "0"
     _forget(conn, rec)
     conn.close()
+
+
+# Found in the first live Gemini test: "0 missing intervals" is TRUE on a full-coverage day and must not be rejected,
+# while a non-zero count on that day must still be caught.
+def test_zero_missing_is_not_a_claim_of_missing_data(loaded):
+    ctx, *_ = loaded
+    conn = ctx.connect()
+    s = ctx.settings(conn)
+    quiet = TemplateProvider().generate(build_facts(conn, s, QUIET_DAY), s).summary
+    for ok_text in ("Data coverage was complete, with 0 missing intervals.", "Coverage was 100.0% with zero gaps.",
+                    "Data was complete with 0.0 missing readings."):
+        t = copy.deepcopy(quiet)
+        t["data_quality"] = ok_text
+        assert not any("reports missing data" in p for p in verify_summary(conn, s, QUIET_DAY, t).problems), ok_text
+    for bad_text in ("Data had 3 missing intervals.", "Several readings were missing.", "There was a gap in the data."):
+        t = copy.deepcopy(quiet)
+        t["data_quality"] = bad_text
+        assert any("reports missing data" in p for p in verify_summary(conn, s, QUIET_DAY, t).problems), bad_text
+    conn.close()
+
+
+def test_skip_last_picks_earlier_held_out_days():
+    import importlib.util, sys
+    from pathlib import Path as _P
+    spec = importlib.util.spec_from_file_location("hallu_eval", _P(__file__).resolve().parents[1] / "eval" / "run_hallucination_eval.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules.setdefault("hallu_eval", mod)
+    spec.loader.exec_module(mod)
+    days = [f"d{i:02d}" for i in range(60)]
+    assert mod.select_held_out_days(days, 30) == days[30:]
+    assert mod.select_held_out_days(days, 27, 3) == days[30:57]
+    with pytest.raises(ValueError):
+        mod.select_held_out_days(days, 30, 40)

@@ -74,3 +74,5 @@ The dashboard has day-by-day navigation (Oldest, Previous, Latest, Next, date pi
 
 
 **Snapshot 10** adds a Gemini writer and a full draft log: every draft behind every summary (including failed AI drafts), with the checker's verdict per figure, is kept in the database and in each evaluation run, and exports to CSV (`python -m energyaudit export-summaries`, `python eval/export_log.py`). See docs/EVALUATION.md, "What is recorded".
+
+**Snapshot 11** fixes three things found by the first live Gemini test: (1) the data-quality wording check no longer treats a true "0 missing intervals" as a claim of missing data; (2) `eval/run_hallucination_eval.py --skip-last N` lets a re-run use held-out days that were not seen before the fix; (3) the model time-out in `config/settings.toml` is 180 s (replies took 42-57 s). Tests: 241 passing.

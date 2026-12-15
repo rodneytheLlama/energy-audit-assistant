@@ -399,8 +399,10 @@ def verify_summary(conn: sqlite3.Connection, settings: Settings, day: str, summa
     gaps_exist = p["gaps"]["n"] > 0 or row["coverage_pct"] < 99.95
     if gaps_exist and _NO_GAPS.search(summary["data_quality"]):
         v.problems.append("data_quality says the data is complete, but the database records missing readings.")
-    if not gaps_exist and re.search(r"\b(missing|gap|incomplete)\b", summary["data_quality"], re.I) \
-            and not re.search(r"\b(no|not|without)\b", summary["data_quality"], re.I):
+    # a zero count ("0 missing intervals", "zero gaps") is a true statement when coverage is full, so remove it before looking for the words
+    dq_text = re.sub(r"\b(0|0\.0+|zero)\s+(missing|gaps?|incomplete)\b", " ", summary["data_quality"], flags=re.I)
+    if not gaps_exist and re.search(r"\b(missing|gap|incomplete)\b", dq_text, re.I) \
+            and not re.search(r"\b(no|not|without)\b", dq_text, re.I):
         v.problems.append("data_quality reports missing data, but the database records full coverage.")
     vs, dk = row.get("vs_baseline_pct"), row.get("delta_kwh")
     if vs is not None:

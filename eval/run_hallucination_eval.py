@@ -47,21 +47,25 @@ from energyaudit.summary.verify import verify_summary                  # noqa: E
 OUT = ROOT / "eval" / "results"
 
 # Which project snapshot produced the run; recorded in run_meta.json so a result can be tied to the code that made it.
-SNAPSHOT = 10
+SNAPSHOT = 11
 
 
 # Build the evaluation world inside the run folder: the settings the application ships with (config/settings.toml), the University of
 # Nairobi Towers sample (30 meters, KPLC bills, 60 days of half-hourly readings, planted faults), imported exactly as `demo` does it.
 # The held-out days are the LAST 30 days of readings; thresholds, prompts and the verifier were developed without looking at them.
-def select_held_out_days(all_days: list[str], count: int) -> list[str]:
+def select_held_out_days(all_days: list[str], count: int, skip_last: int = 0) -> list[str]:
     if not 1 <= count <= 30:
         raise ValueError("count must be between 1 and 30")
     if len(all_days) < count:
         raise ValueError(f"only {len(all_days)} days are available; need {count}")
+    if skip_last:
+        if len(all_days) < count + skip_last:
+            raise ValueError(f"only {len(all_days)} days are available; need {count + skip_last}")
+        return all_days[len(all_days) - skip_last - count: len(all_days) - skip_last]
     return all_days[-count:]
 
 
-def build_env(tmp: Path, day_count: int = 30):
+def build_env(tmp: Path, day_count: int = 30, skip_last: int = 0):
     cfg_dir = tmp / "config"
     cfg_dir.mkdir()
     shutil.copyfile(ROOT / "config" / "settings.toml", cfg_dir / "settings.toml")
@@ -78,7 +82,7 @@ def build_env(tmp: Path, day_count: int = 30):
         import_csv(conn, s, (data / f).read_bytes(), f, "eval")
     analyse_all(conn, s)
     all_days = [r["day"] for r in conn.execute("SELECT day FROM daily_metrics WHERE scope='__BUILDING__' ORDER BY day")]
-    days = select_held_out_days(all_days, day_count)
+    days = select_held_out_days(all_days, day_count, skip_last)
     info["held_out_from"] = days[0]
     return conn, s, days, info
 
@@ -133,6 +137,8 @@ def main() -> int:
     ap.add_argument("--pause", type=float, default=0.0, help="seconds to wait after each real-model call (free API keys are rate limited)")
     ap.add_argument("--days", type=int, choices=range(1, 31), default=30,
                     help="number of latest held-out days to evaluate (1-30; fewer days make fewer real-model calls)")
+    ap.add_argument("--skip-last", type=int, default=0,
+                    help="leave out the newest N held-out days (use 3 to avoid the days already seen in the first Gemini test)")
     ap.add_argument("--rates", default="0.2,0.35,0.6", help="simulated writer error rates")
     ap.add_argument("--seeds", type=int, default=5, help="seeds per simulated rate (results are pooled)")
     a = ap.parse_args()
@@ -147,7 +153,7 @@ def main() -> int:
     run_id = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S") + "_hallucination"
     run_dir = OUT / "runs" / run_id
     run_dir.mkdir(parents=True)
-    conn, s, days, info = build_env(run_dir, a.days)
+    conn, s, days, info = build_env(run_dir, a.days, a.skip_last)
     assert len(days) == a.days, len(days)
     res = {"held_out_days": days, "period": [days[0], days[-1]], "conditions": {}}
     res["conditions"]["template (control)"] = {"kind": "real", "raw": measure(conn, s, days, TemplateProvider(), "raw", "template")}

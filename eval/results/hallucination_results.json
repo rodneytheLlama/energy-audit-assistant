@@ -1,24 +1,51 @@
 {
   "held_out_days": [
+    "2026-10-14",
+    "2026-10-15",
+    "2026-10-16",
+    "2026-10-17",
+    "2026-10-18",
+    "2026-10-19",
+    "2026-10-20",
+    "2026-10-21",
+    "2026-10-22",
+    "2026-10-23",
+    "2026-10-24",
+    "2026-10-25",
+    "2026-10-26",
+    "2026-10-27",
+    "2026-10-28",
+    "2026-10-29",
+    "2026-10-30",
+    "2026-10-31",
+    "2026-11-01",
+    "2026-11-02",
+    "2026-11-03",
+    "2026-11-04",
+    "2026-11-05",
+    "2026-11-06",
+    "2026-11-07",
+    "2026-11-08",
+    "2026-11-09",
     "2026-11-10",
     "2026-11-11",
     "2026-11-12"
   ],
   "period": [
-    "2026-11-10",
+    "2026-10-14",
     "2026-11-12"
   ],
   "conditions": {
     "template (control)": {
       "kind": "real",
       "raw": {
-        "summaries": 3,
-        "figures": 112,
+        "summaries": 30,
+        "figures": 731,
         "unsupported_figures": 0,
         "figure_rate_pct": 0.0,
         "summaries_with_unsupported_figure": 0,
         "summaries_failing_any_check": 0,
-        "published": 3,
+        "published": 30,
         "published_with_unsupported_figure": 0,
         "mean_attempts": 1.0,
         "fallback_to_template": 0
@@ -26,104 +53,137 @@
     },
     "SIMULATED writer, error rate 0.2": {
       "kind": "simulated",
-      "seeds": 1,
+      "seeds": 5,
       "raw": {
-        "summaries": 3,
-        "figures": 68,
-        "unsupported_figures": 0,
-        "summaries_with_unsupported_figure": 0,
-        "summaries_failing_any_check": 1,
-        "published": 2,
+        "summaries": 150,
+        "figures": 1558,
+        "unsupported_figures": 86,
+        "summaries_with_unsupported_figure": 52,
+        "summaries_failing_any_check": 72,
+        "published": 78,
         "published_with_unsupported_figure": 0,
         "fallback_to_template": 0,
-        "figure_rate_pct": 0.0,
+        "figure_rate_pct": 5.52,
         "mean_attempts": 1.0
       },
       "guarded": {
-        "summaries": 3,
-        "figures": 68,
+        "summaries": 150,
+        "figures": 1581,
         "unsupported_figures": 0,
         "summaries_with_unsupported_figure": 0,
         "summaries_failing_any_check": 0,
-        "published": 3,
+        "published": 150,
         "published_with_unsupported_figure": 0,
-        "fallback_to_template": 0,
+        "fallback_to_template": 4,
         "figure_rate_pct": 0.0,
-        "mean_attempts": 1.33
+        "mean_attempts": 1.59
       }
     },
-    "Gemini (gemini-flash-latest)": {
-      "kind": "real",
+    "SIMULATED writer, error rate 0.35": {
+      "kind": "simulated",
+      "seeds": 5,
       "raw": {
-        "summaries": 3,
-        "figures": 0,
-        "unsupported_figures": 0,
-        "figure_rate_pct": null,
-        "summaries_with_unsupported_figure": 0,
-        "summaries_failing_any_check": 3,
-        "published": 0,
+        "summaries": 150,
+        "figures": 1583,
+        "unsupported_figures": 148,
+        "summaries_with_unsupported_figure": 81,
+        "summaries_failing_any_check": 109,
+        "published": 41,
         "published_with_unsupported_figure": 0,
-        "mean_attempts": 1.0,
-        "fallback_to_template": 0
+        "fallback_to_template": 0,
+        "figure_rate_pct": 9.35,
+        "mean_attempts": 1.0
       },
       "guarded": {
-        "summaries": 3,
-        "figures": 112,
+        "summaries": 150,
+        "figures": 1581,
         "unsupported_figures": 0,
-        "figure_rate_pct": 0.0,
         "summaries_with_unsupported_figure": 0,
         "summaries_failing_any_check": 0,
-        "published": 3,
+        "published": 150,
         "published_with_unsupported_figure": 0,
-        "mean_attempts": 3.0,
-        "fallback_to_template": 3
+        "fallback_to_template": 4,
+        "figure_rate_pct": 0.0,
+        "mean_attempts": 1.9
       }
+    },
+    "SIMULATED writer, error rate 0.6": {
+      "kind": "simulated",
+      "seeds": 5,
+      "raw": {
+        "summaries": 150,
+        "figures": 1596,
+        "unsupported_figures": 212,
+        "summaries_with_unsupported_figure": 111,
+        "summaries_failing_any_check": 133,
+        "published": 17,
+        "published_with_unsupported_figure": 0,
+        "fallback_to_template": 0,
+        "figure_rate_pct": 13.28,
+        "mean_attempts": 1.0
+      },
+      "guarded": {
+        "summaries": 150,
+        "figures": 1640,
+        "unsupported_figures": 0,
+        "summaries_with_unsupported_figure": 0,
+        "summaries_failing_any_check": 0,
+        "published": 150,
+        "published_with_unsupported_figure": 0,
+        "fallback_to_template": 8,
+        "figure_rate_pct": 0.0,
+        "mean_attempts": 2.13
+      }
+    },
+    "Real model": {
+      "kind": "not run",
+      "note": "no --claude/--gemini given: the real-model figure has NOT been measured"
     }
   },
   "per_slip_detection (SIMULATED slips, one kind at a time)": {
     "drift": {
-      "applicable_days": 3,
-      "caught": 3,
+      "applicable_days": 30,
+      "caught": 30,
       "detection_pct": 100.0
     },
     "derived": {
-      "applicable_days": 3,
-      "caught": 3,
+      "applicable_days": 30,
+      "caught": 30,
       "detection_pct": 100.0
     },
     "invented": {
-      "applicable_days": 3,
-      "caught": 3,
+      "applicable_days": 30,
+      "caught": 30,
       "detection_pct": 100.0
     },
     "swap": {
-      "applicable_days": 3,
-      "caught": 3,
+      "applicable_days": 30,
+      "caught": 30,
       "detection_pct": 100.0
     },
     "wrong_status": {
-      "applicable_days": 3,
-      "caught": 3,
+      "applicable_days": 30,
+      "caught": 30,
       "detection_pct": 100.0
     },
     "skip_critical": {
-      "applicable_days": 3,
-      "caught": 3,
+      "applicable_days": 4,
+      "caught": 4,
       "detection_pct": 100.0
     },
     "ghost_flag": {
-      "applicable_days": 3,
-      "caught": 3,
+      "applicable_days": 30,
+      "caught": 30,
       "detection_pct": 100.0
     },
     "false_complete": {
-      "applicable_days": 1,
-      "caught": 1,
+      "applicable_days": 2,
+      "caught": 2,
       "detection_pct": 100.0
     },
     "direction": {
-      "applicable_days": 3,
-      "caught": 3,
+      "applicable_days": 30,
+      "caught": 30,
       "detection_pct": 100.0
     }
   }
