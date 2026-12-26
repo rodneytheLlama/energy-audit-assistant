@@ -47,7 +47,7 @@ from energyaudit.summary.verify import verify_summary                  # noqa: E
 OUT = ROOT / "eval" / "results"
 
 # Which project snapshot produced the run; recorded in run_meta.json so a result can be tied to the code that made it.
-SNAPSHOT = 11
+SNAPSHOT = 12
 
 
 # Build the evaluation world inside the run folder: the settings the application ships with (config/settings.toml), the University of

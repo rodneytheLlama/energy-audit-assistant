@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from .. import insight
 from ..analysis import BUILDING
 from ..settings import Settings
+from . import uncertainty
 from .facts import FIGURES
 from .schema import check_shape
 
@@ -84,6 +85,7 @@ class Verification:
     ok: bool = True
     problems: list[str] = field(default_factory=list)
     numbers: list[NumberHit] = field(default_factory=list)
+    codes: list[str] = field(default_factory=list)      # kinds of uncertainty laundering found (see uncertainty.CODES)
 
     @property
     def n_numbers(self) -> int:
@@ -94,7 +96,7 @@ class Verification:
         return sum(1 for n in self.numbers if not n.supported)
 
     def to_dict(self) -> dict:
-        return {"ok": self.ok, "problems": self.problems, "n_numbers": self.n_numbers, "n_unsupported": self.n_unsupported,
+        return {"ok": self.ok, "problems": self.problems, "codes": self.codes, "n_numbers": self.n_numbers, "n_unsupported": self.n_unsupported,
                 "numbers": [n.__dict__ for n in self.numbers]}
 
 
@@ -166,6 +168,11 @@ def load_permitted(conn: sqlite3.Connection, settings: Settings, day: str) -> di
         times |= t
     gaps = conn.execute("SELECT COUNT(*) n, COALESCE(SUM(intervals),0) s FROM data_gaps WHERE day=?", (day,)).fetchone()
     _add(base, gaps["n"], gaps["s"])
+    # The day's energy range (outage.py): its two ends may be quoted as kWh, and only on a day that really has a gap.
+    ub = uncertainty.get_bounds(conn, day)
+    if uncertainty.has_gap(ub):
+        _add(base, ub["kwh_low"], ub["kwh_high"], ub["kwh_recorded"])
+        _add(cat["kwh"], ub["kwh_low"], ub["kwh_high"], ub["kwh_recorded"])
     for g in conn.execute("SELECT intervals FROM data_gaps WHERE day=?", (day,)):
         _add(base, g["intervals"], g["intervals"] * settings.interval_hours)
     n_crit = sum(1 for a in anomalies.values() if a["severity"] == "critical")
@@ -417,6 +424,11 @@ def verify_summary(conn: sqlite3.Connection, settings: Settings, day: str, summa
                 v.problems.append(f"Direction: \"{sent.strip()}\" says lower/below, but the day was {abs(vs):.1f}% above typical.")
             if vs < -0.05 and up and not down:
                 v.problems.append(f"Direction: \"{sent.strip()}\" says higher/above, but the day was {abs(vs):.1f}% below typical.")
+
+    # ---- uncertainty: when readings are missing, the day's energy must be reported as a range ----
+    for code, msg in uncertainty.check(conn, day, summary, row):
+        v.problems.append("Uncertainty: " + msg)
+        v.codes.append(code)
 
     bad = [n for n in v.numbers if not n.supported]
     for n in bad:

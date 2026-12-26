@@ -40,7 +40,7 @@
       "kind": "real",
       "raw": {
         "summaries": 30,
-        "figures": 731,
+        "figures": 737,
         "unsupported_figures": 0,
         "figure_rate_pct": 0.0,
         "summaries_with_unsupported_figure": 0,
@@ -56,19 +56,19 @@
       "seeds": 5,
       "raw": {
         "summaries": 150,
-        "figures": 1558,
+        "figures": 1569,
         "unsupported_figures": 86,
         "summaries_with_unsupported_figure": 52,
-        "summaries_failing_any_check": 72,
-        "published": 78,
+        "summaries_failing_any_check": 73,
+        "published": 77,
         "published_with_unsupported_figure": 0,
         "fallback_to_template": 0,
-        "figure_rate_pct": 5.52,
+        "figure_rate_pct": 5.48,
         "mean_attempts": 1.0
       },
       "guarded": {
         "summaries": 150,
-        "figures": 1581,
+        "figures": 1591,
         "unsupported_figures": 0,
         "summaries_with_unsupported_figure": 0,
         "summaries_failing_any_check": 0,
@@ -84,19 +84,19 @@
       "seeds": 5,
       "raw": {
         "summaries": 150,
-        "figures": 1583,
+        "figures": 1588,
         "unsupported_figures": 148,
         "summaries_with_unsupported_figure": 81,
-        "summaries_failing_any_check": 109,
-        "published": 41,
+        "summaries_failing_any_check": 108,
+        "published": 42,
         "published_with_unsupported_figure": 0,
         "fallback_to_template": 0,
-        "figure_rate_pct": 9.35,
+        "figure_rate_pct": 9.32,
         "mean_attempts": 1.0
       },
       "guarded": {
         "summaries": 150,
-        "figures": 1581,
+        "figures": 1591,
         "unsupported_figures": 0,
         "summaries_with_unsupported_figure": 0,
         "summaries_failing_any_check": 0,
@@ -104,7 +104,7 @@
         "published_with_unsupported_figure": 0,
         "fallback_to_template": 4,
         "figure_rate_pct": 0.0,
-        "mean_attempts": 1.9
+        "mean_attempts": 1.89
       }
     },
     "SIMULATED writer, error rate 0.6": {
@@ -112,27 +112,27 @@
       "seeds": 5,
       "raw": {
         "summaries": 150,
-        "figures": 1596,
+        "figures": 1599,
         "unsupported_figures": 212,
         "summaries_with_unsupported_figure": 111,
         "summaries_failing_any_check": 133,
         "published": 17,
         "published_with_unsupported_figure": 0,
         "fallback_to_template": 0,
-        "figure_rate_pct": 13.28,
+        "figure_rate_pct": 13.26,
         "mean_attempts": 1.0
       },
       "guarded": {
         "summaries": 150,
-        "figures": 1640,
+        "figures": 1633,
         "unsupported_figures": 0,
         "summaries_with_unsupported_figure": 0,
         "summaries_failing_any_check": 0,
         "published": 150,
         "published_with_unsupported_figure": 0,
-        "fallback_to_template": 8,
+        "fallback_to_template": 7,
         "figure_rate_pct": 0.0,
-        "mean_attempts": 2.13
+        "mean_attempts": 2.14
       }
     },
     "Real model": {
@@ -182,8 +182,48 @@
       "detection_pct": 100.0
     },
     "direction": {
-      "applicable_days": 30,
-      "caught": 30,
+      "applicable_days": 28,
+      "caught": 28,
+      "detection_pct": 100.0
+    },
+    "omit_range": {
+      "applicable_days": 2,
+      "caught": 2,
+      "detection_pct": 100.0
+    },
+    "partial_range": {
+      "applicable_days": 2,
+      "caught": 2,
+      "detection_pct": 100.0
+    },
+    "point_as_total": {
+      "applicable_days": 2,
+      "caught": 2,
+      "detection_pct": 100.0
+    },
+    "understated": {
+      "applicable_days": 2,
+      "caught": 1,
+      "detection_pct": 50.0
+    },
+    "overclaim_cause": {
+      "applicable_days": 2,
+      "caught": 2,
+      "detection_pct": 100.0
+    },
+    "wrong_cause": {
+      "applicable_days": 2,
+      "caught": 2,
+      "detection_pct": 100.0
+    },
+    "partial_comparison": {
+      "applicable_days": 2,
+      "caught": 2,
+      "detection_pct": 100.0
+    },
+    "direction_unknown": {
+      "applicable_days": 2,
+      "caught": 2,
       "detection_pct": 100.0
     }
   }

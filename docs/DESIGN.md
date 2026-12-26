@@ -36,6 +36,17 @@ Each stage is a module in `energyaudit/`:
 - **Coverage** = readings received / readings expected.
 - **Baseline ("typical")** = median over up to 28 earlier days of the same day type with coverage of at least 90%. It needs at least five such days; otherwise comparisons and baseline rules are off.
 
+## Outage-aware ranges (snapshot 12)
+
+`daily_metrics.total_kwh` is the sum of the readings that arrived, so a day with missing readings reads low. `energyaudit/outage.py` turns each gap into a range and stores it in `daily_bounds` (one row per meter and one for the building).
+
+- **Cause per missing slot**, from how many meters are silent at that moment: *building_wide* (at least 60% of the meters and at least 3 meters), *several_meters*, *single_meter*. A power cut and a logger or gateway failure look identical in the readings, so building-wide silence is never labelled a power cut; the summary says the data cannot tell which.
+- **Bound per missing slot** (kW x interval hours): high = the largest kW the meter drew on comparable earlier days (any time of day, "global", or the same time of day, "profile") times 1.10; low = 0 when the building may have been unpowered, or the smallest comparable kW for a single silent meter. Fewer than 5 comparable days means no upper bound: the range is marked unbounded and the total is reported as "at least".
+- **Range** = recorded + the gap lows to recorded + the gap highs. The building range sums the meter ranges. A day without gaps has low = high = recorded.
+- **Coverage is empirical.** The high bound is a largest-seen value, so a busier day than anything seen can exceed it. `tests/test_outage.py` requires at least 97% of synthetic gap days to contain the true energy; `eval/real_coverage.py` measures it on real series by hiding windows of real readings.
+- **Anomaly rules**: on a gap day, `daily_energy_high` fires only if even the lowest possible total is above its threshold, and `daily_energy_low` only if even the highest possible total is below its threshold; otherwise no energy flag is raised and the range is reported.
+- **Summary checks** (`summary/uncertainty.py`, codes `omit_range`, `partial_range`, `point_as_total`, `understated`, `overclaim_cause`, `wrong_cause`, `partial_comparison`, `direction_unknown`) run only on gap days. They are wording checks and can miss paraphrases; they do not replace reading the report.
+
 ## Anomaly rules
 
 | Rule | Trigger |

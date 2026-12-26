@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import time
 import urllib.error
 import urllib.request
@@ -51,6 +52,39 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
 
+# The day's energy when readings are missing: "recorded X kWh, total between L and H kWh". Used by the template and the simulated writer.
+def _range_phrase(er: dict, short: bool = False) -> str:
+    if er["bounded"]:
+        return f"between {er['low_text']} and {er['high_text']} kWh"
+    return f"at least {er['low_text']} kWh (incomplete)" if short else f"at least {er['low_text']} kWh (incomplete: no upper bound could be computed)"
+
+
+# How the day compares with typical when the energy is a range: the typical level inside the range means no direction can be given.
+def _range_vs_typical(er: dict, f: dict, base: dict | None) -> str | None:
+    if not base:
+        return None
+    b = base["value"]
+    if not er["bounded"]:
+        return f"The typical {f['day_type']} level is {base['text']} kWh, but the total is incomplete, so no comparison is made."
+    if er["low"] <= b <= er["high"]:
+        return (f"The typical {f['day_type']} level of {base['text']} kWh lies inside that range, so the day cannot be called above or "
+                "below typical.")
+    return f"The typical {f['day_type']} level is {base['text']} kWh, which is {'above' if b > er['high'] else 'below'} that whole range."
+
+
+# A writer given the SAME fact sheet but without the day's energy range: what snapshots 1-11 gave their writers. Used by the real-model
+# probe (eval/run_uncertainty_eval.py) to ask "does the model hedge about missing data when it is not handed the range?"
+class FactsWithoutRange:
+    def __init__(self, inner):
+        self._inner = inner
+
+    def __getattr__(self, name):                    # name, model, ... come from the wrapped writer
+        return getattr(self._inner, name)
+
+    def generate(self, facts, settings, feedback=None, attempt=1):
+        return self._inner.generate({**facts, "energy_range": None}, settings, feedback, attempt)
+
+
 # =========================================================================== template
 # The FORM LETTER: fixed sentences with blanks filled from the fact sheet ('The building used [X] kWh...').
 # It cannot invent a number because it only pastes in numbers it was given, so it is both the safe fallback when
@@ -66,16 +100,23 @@ class TemplateProvider:
         f = facts
         tot, pct, base = _fig(f, "total_kwh"), _fig(f, "vs_baseline_pct"), _fig(f, "baseline_kwh")
         c = f["counts"]
+        er = f.get("energy_range")
+        used = f"the building used {tot['text']} kWh" if not er else f"recorded {tot['text']} kWh; day total {_range_phrase(er, short=True)}"
         if c["critical"]:
-            head = f"{f['date_text']}: {_plural(c['critical'], 'critical alert')} to review; the building used {tot['text']} kWh."
+            head = f"{f['date_text']}: {_plural(c['critical'], 'critical alert')} to review; {used}."
         elif c["warning"]:
-            head = f"{f['date_text']}: {_plural(c['warning'], 'warning')} to review; the building used {tot['text']} kWh."
-        elif pct and base:
+            head = f"{f['date_text']}: {_plural(c['warning'], 'warning')} to review; {used}."
+        elif pct and base and not er:
             head = f"{f['date_text']}: a normal {f['day_type']}, using {tot['text']} kWh."
         else:
-            head = f"{f['date_text']}: the building used {tot['text']} kWh."
+            head = f"{f['date_text']}: {used}."
         parts = []
-        if pct and base:
+        if er:
+            parts.append(f"The building recorded {tot['text']} kWh, but {er['cause_text']}, so the day's total was {_range_phrase(er)}.")
+            s = _range_vs_typical(er, f, base)
+            if s:
+                parts.append(s)
+        elif pct and base:
             dirw = {"above": "above", "below": "below", "level": "in line with"}[pct["direction"]]
             if pct["direction"] == "level":
                 parts.append(f"The building used {tot['text']} kWh, in line with the typical {f['day_type']} level of {base['text']} kWh.")
@@ -116,6 +157,8 @@ class TemplateProvider:
             if c["missing_intervals"]:
                 dq += f"; {c['missing_intervals']} readings are missing across {_plural(c['gap_periods'], 'period')}"
             dq += "."
+            if er:
+                dq += f" Cause: {er['cause_text']}."
         else:
             dq = "All expected readings were received."
         acts: list[str] = []
@@ -145,7 +188,8 @@ Rules that cannot be relaxed:
 4. `vs_baseline_pct` and `delta_kwh` are magnitudes; their `direction` field says above or below typical. Respect it.
 5. Describe data quality honestly: mention gaps when counts.missing_intervals > 0 or coverage is below 100%.
 6. The fact sheet may also contain `top_meters` (the largest meters of the day) and `billing` (the newest KPLC bills added up). You may add at most one short sentence about each to the overview, only when it helps. Copy meter names and IDs exactly as written and use the `*_text` values for numbers; never shorten or reformat a meter name. Do not mention account numbers or any bill figure that is not in `billing`.
-7. Plain, calm English for a busy facilities manager. No jargon, no speculation about causes beyond what a flag says; actions should be suggestions to check, not diagnoses.
+7. If the fact sheet has an `energy_range` (readings were missing), the day's energy is NOT the recorded figure: state that it was between `low_text` and `high_text` kWh (or "at least" `low_text` kWh when `high_text` is null), say the recorded amount is only what was received, and give the cause in `cause_text` without turning it into a certainty (when it says the data cannot tell a power cut from a logger fault, say so). Do not call the gap minor or small. Do not quote vs_baseline_pct or delta_kwh on such a day, and do not call the day above or below typical when the typical level lies inside the range.
+8. Plain, calm English for a busy facilities manager. No jargon, no speculation about causes beyond what a flag says; actions should be suggestions to check, not diagnoses.
 """
 
 
@@ -243,9 +287,22 @@ class GeminiProvider:
                  "responseMimeType": "application/json", "responseJsonSchema": SUMMARY_SCHEMA}]
 
     # Free keys are rate limited (HTTP 429) and busy servers answer 503. Wait and try again a few times before giving up, so a
-    # rate limit does not get recorded as a failed summary. Set RETRIES = 0 to turn this off.
+    # rate limit does not get recorded as a failed summary. Two refinements (snapshot 12): when the server says how long to wait
+    # (retryDelay in the 429 body) that is the wait used, and when the body says the DAILY quota is spent, waiting minutes cannot
+    # help, so the call fails at once with the server's own message instead of burning more requests. Set RETRIES = 0 to turn this off.
     RETRIES = 3
     BACKOFF_SECONDS = 8
+    MAX_WAIT_SECONDS = 90
+
+    @staticmethod
+    def _daily_quota_spent(body: str) -> bool:
+        b = body.lower()
+        return "perday" in b or "per day" in b or "daily" in b
+
+    @staticmethod
+    def _retry_delay(body: str) -> float | None:
+        m = re.search(r'"retryDelay"\s*:\s*"([0-9.]+)s"', body)
+        return float(m.group(1)) if m else None
 
     def _post(self, url: str, body: dict, timeout: int) -> dict:
         req = urllib.request.Request(url, data=json.dumps(body).encode(),
@@ -256,7 +313,13 @@ class GeminiProvider:
                     return json.loads(r.read())
             except urllib.error.HTTPError as e:
                 if e.code in (429, 503) and k < self.RETRIES:
-                    time.sleep(self.BACKOFF_SECONDS * (2 ** k))
+                    text = e.read().decode(errors="replace")
+                    if e.code == 429 and self._daily_quota_spent(text):
+                        raise ProviderError("Gemini API returned HTTP 429: the DAILY quota for this key and model is spent "
+                                            "(it resets once a day; another model name has its own quota). Server said: "
+                                            + " ".join(text.split())[:300]) from None
+                    wait = self._retry_delay(text)
+                    time.sleep(min(self.MAX_WAIT_SECONDS, wait if wait is not None else self.BACKOFF_SECONDS * (2 ** k)))
                     continue
                 raise
 
@@ -312,7 +375,12 @@ class SimulatedProvider:
     name = "simulated"
     model = "simulated-writer"
     # The nine kinds of slip it can make, one per thing the verifier is supposed to catch.
-    KINDS = ("drift", "derived", "invented", "swap", "wrong_status", "skip_critical", "ghost_flag", "false_complete", "direction")
+    NUMBER_KINDS = ("drift", "derived", "invented", "swap", "wrong_status", "skip_critical", "ghost_flag", "false_complete", "direction")
+    # The eight ways to launder uncertainty (see summary/uncertainty.py); they only change the text on a day that has a gap.
+    # They are appended AFTER the older kinds, so every older kind keeps exactly the same random draws as in snapshots 7-11.
+    LAUNDER_KINDS = ("omit_range", "partial_range", "point_as_total", "understated", "overclaim_cause", "wrong_cause",
+                     "partial_comparison", "direction_unknown")
+    KINDS = NUMBER_KINDS + LAUNDER_KINDS
 
     # error_rate = chance of each slip on a first draft; fix_rate = chance it repairs a slip after seeing feedback;
     # 'force' makes chosen slips happen every time (to measure the verifier slip by slip).
@@ -337,10 +405,37 @@ class SimulatedProvider:
         tot, pct, base = _fig(f, "total_kwh"), _fig(f, "vs_baseline_pct"), _fig(f, "baseline_kwh")
         pk, bp = _fig(f, "peak_kw"), _fig(f, "baseline_peak_kw")
         c = f["counts"]
+        er = f.get("energy_range")
         tot_t = tot["text"]
         if "drift" in active:
             tot_t = f"{tot['value'] + 3.4:,.1f}"
-        if pct and base:
+        if er and not (active & set(self.LAUNDER_KINDS)):
+            # a careful draft: the range, the cause, and a comparison with typical that respects the range
+            ov = f"Energy use was recorded as {tot_t} kWh, but {er['cause_text']}, so the day's total was {_range_phrase(er)}."
+            s = _range_vs_typical(er, f, base)
+            ov += (" " + s) if s else ""
+        elif er:
+            L, H = er["low_text"], er["high_text"]
+            cause = er["cause_text"]
+            if "overclaim_cause" in active:
+                cause = "a power cut hit the building"
+            if "wrong_cause" in active:
+                cause = "one meter stopped reporting" if er["cause"] == "building_wide" else "a power cut hit the building"
+            if "omit_range" in active:
+                ov = f"Energy use totalled {tot_t} kWh."
+            elif "partial_range" in active:
+                ov = f"Energy use could have been as high as {H or L} kWh, because {cause}."
+            elif "point_as_total" in active:
+                ov = f"Energy use totalled {tot_t} kWh."
+            else:
+                ov = f"Energy use was recorded as {tot_t} kWh, but {cause}, so the day's total was {_range_phrase(er)}."
+            if "partial_comparison" in active and pct and base:
+                ov += f" The recorded total is {pct['text']}% {pct['direction']} the typical level of {base['text']} kWh."
+            elif "direction_unknown" in active and base:
+                ov += " The day was below the typical level."
+            elif base:
+                ov += " " + (_range_vs_typical(er, f, base) or "")
+        elif pct and base:
             direction = pct["direction"]
             if "direction" in active and direction != "level":
                 direction = "below" if direction == "above" else "above"
@@ -372,6 +467,12 @@ class SimulatedProvider:
         cov = _fig(f, "coverage_pct")
         if c["missing_intervals"] or (cov and cov["value"] < 99.95):
             dq = f"Some readings were missing ({cov['text']}% coverage)."
+            if er and not (active & set(self.LAUNDER_KINDS)):
+                dq += f" Cause: {er['cause_text']}."
+            elif er and "point_as_total" in active:
+                dq += f" The day's total was {_range_phrase(er)}."
+            elif er and "understated" in active:
+                dq = f"Only a minor gap: a few readings were missing ({cov['text']}% coverage), so the total was {_range_phrase(er)}."
             if "false_complete" in active:
                 dq = "The data was complete with no gaps."
         else:

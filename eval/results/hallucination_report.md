@@ -6,13 +6,13 @@ A *figure* is any number, time, date, number word or ratio word in a summary. It
 
 | Condition | Mode | Summaries | Figures | Unsupported figures | Figure rate | Summaries with a bad figure | Summaries failing any check | Published with a bad figure |
 |---|---|---|---|---|---|---|---|---|
-| template (control) | raw | 30 | 731 | 0 | 0.0% | 0 | 0 | n/a (nothing is blocked) |
-| SIMULATED writer, error rate 0.2 (SIMULATED) | raw | 150 | 1558 | 86 | 5.52% | 52 | 72 | n/a (nothing is blocked) |
-| SIMULATED writer, error rate 0.2 (SIMULATED) | guarded | 150 | 1581 | 0 | 0.0% | 0 | 0 | 0 |
-| SIMULATED writer, error rate 0.35 (SIMULATED) | raw | 150 | 1583 | 148 | 9.35% | 81 | 109 | n/a (nothing is blocked) |
-| SIMULATED writer, error rate 0.35 (SIMULATED) | guarded | 150 | 1581 | 0 | 0.0% | 0 | 0 | 0 |
-| SIMULATED writer, error rate 0.6 (SIMULATED) | raw | 150 | 1596 | 212 | 13.28% | 111 | 133 | n/a (nothing is blocked) |
-| SIMULATED writer, error rate 0.6 (SIMULATED) | guarded | 150 | 1640 | 0 | 0.0% | 0 | 0 | 0 |
+| template (control) | raw | 30 | 737 | 0 | 0.0% | 0 | 0 | n/a (nothing is blocked) |
+| SIMULATED writer, error rate 0.2 (SIMULATED) | raw | 150 | 1569 | 86 | 5.48% | 52 | 73 | n/a (nothing is blocked) |
+| SIMULATED writer, error rate 0.2 (SIMULATED) | guarded | 150 | 1591 | 0 | 0.0% | 0 | 0 | 0 |
+| SIMULATED writer, error rate 0.35 (SIMULATED) | raw | 150 | 1588 | 148 | 9.32% | 81 | 108 | n/a (nothing is blocked) |
+| SIMULATED writer, error rate 0.35 (SIMULATED) | guarded | 150 | 1591 | 0 | 0.0% | 0 | 0 | 0 |
+| SIMULATED writer, error rate 0.6 (SIMULATED) | raw | 150 | 1599 | 212 | 13.26% | 111 | 133 | n/a (nothing is blocked) |
+| SIMULATED writer, error rate 0.6 (SIMULATED) | guarded | 150 | 1633 | 0 | 0.0% | 0 | 0 | 0 |
 | Real model | – | – | – | – | **not measured** | – | – | – |
 
 ## Does the verifier catch each kind of slip? (SIMULATED slips, one at a time)
@@ -27,7 +27,15 @@ A *figure* is any number, time, date, number word or ratio word in a summary. It
 | skip critical | 4 | 4 | 100.0% |
 | ghost flag | 30 | 30 | 100.0% |
 | false complete | 2 | 2 | 100.0% |
-| direction | 30 | 30 | 100.0% |
+| direction | 28 | 28 | 100.0% |
+| omit range | 2 | 2 | 100.0% |
+| partial range | 2 | 2 | 100.0% |
+| point as total | 2 | 2 | 100.0% |
+| understated | 2 | 1 | 50.0% |
+| overclaim cause | 2 | 2 | 100.0% |
+| wrong cause | 2 | 2 | 100.0% |
+| partial comparison | 2 | 2 | 100.0% |
+| direction unknown | 2 | 2 | 100.0% |
 
 ## How to read this
 

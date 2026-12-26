@@ -158,6 +158,7 @@ def remove_meter(conn: sqlite3.Connection, settings: Settings, meter_id: str) ->
     with conn:
         conn.execute("DELETE FROM readings WHERE meter_id=?", (meter_id,))
         conn.execute("DELETE FROM daily_metrics WHERE scope=?", (meter_id,))
+        conn.execute("DELETE FROM daily_bounds WHERE scope=?", (meter_id,))
         conn.execute("DELETE FROM anomalies WHERE scope=?", (meter_id,))
         conn.execute("DELETE FROM data_gaps WHERE meter_id=?", (meter_id,))
         for tbl in ("measurements", "live_samples"):

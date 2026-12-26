@@ -14,7 +14,7 @@ from typing import Any
 from .settings import SPEC_BY_KEY, SettingError, Settings, coerce, load_settings
 
 # Stored in the meta table so a future version of the program can tell how old a database file is.
-SCHEMA_VERSION = 4          # 4 = summary_attempts (every draft logged); 3 = meter register details, equipment, measurements, live samples, meter faults, API tokens (older databases are upgraded automatically)
+SCHEMA_VERSION = 5          # 5 = daily_bounds (energy ranges when readings are missing); 4 = summary_attempts (every draft logged); 3 = meter register details, equipment, measurements, live samples, meter faults, API tokens (older databases are upgraded automatically)
 
 # ---- Step 1: the schema (the list of shelves in the pantry) ----
 # Tables, in the order they appear below:
@@ -145,6 +145,22 @@ CREATE TABLE IF NOT EXISTS data_gaps(
   intervals INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_gaps_day ON data_gaps(day);
+
+-- The lowest and highest energy a day could really have been when readings are missing (see energyaudit/outage.py).
+-- With no gaps kwh_low = kwh_high = kwh_recorded. kwh_high is NULL when there is no basis for an upper bound.
+CREATE TABLE IF NOT EXISTS daily_bounds(
+  day TEXT NOT NULL,
+  scope TEXT NOT NULL,            -- a meter_id, or '__BUILDING__'
+  kwh_recorded REAL NOT NULL,
+  kwh_low REAL NOT NULL,
+  kwh_high REAL,
+  missing_intervals INTEGER NOT NULL,
+  cause TEXT NOT NULL,            -- none | single_meter | several_meters | building_wide
+  method TEXT NOT NULL,           -- profile | global
+  donor_days INTEGER NOT NULL DEFAULT 0,
+  bounded INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY(day, scope)
+);
 
 CREATE TABLE IF NOT EXISTS anomalies(
   id INTEGER PRIMARY KEY AUTOINCREMENT,

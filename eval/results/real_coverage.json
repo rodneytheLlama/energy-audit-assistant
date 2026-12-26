@@ -1,0 +1,326 @@
+{
+  "summary": {
+    "global+10%": {
+      "masked_days_bounded": 830,
+      "covered": 825,
+      "coverage_pct": 99.4,
+      "unbounded_days": 13,
+      "mean_width_pct_of_true": 63.5
+    },
+    "profile+10%": {
+      "masked_days_bounded": 830,
+      "covered": 778,
+      "coverage_pct": 93.7,
+      "unbounded_days": 13,
+      "mean_width_pct_of_true": 39.2
+    },
+    "global+0%": {
+      "masked_days_bounded": 830,
+      "covered": 820,
+      "coverage_pct": 98.8,
+      "unbounded_days": 13,
+      "mean_width_pct_of_true": 57.6
+    },
+    "naive_recorded_only": {
+      "masked_days": 843,
+      "mean_underestimate_pct": 18.4,
+      "max_underestimate_pct": 67.8
+    }
+  },
+  "per_series": {
+    "S1": {
+      "global+10%": {
+        "n": 68,
+        "covered": 68
+      },
+      "profile+10%": {
+        "n": 68,
+        "covered": 64
+      },
+      "global+0%": {
+        "n": 68,
+        "covered": 68
+      }
+    },
+    "S2": {
+      "global+10%": {
+        "n": 20,
+        "covered": 19
+      },
+      "profile+10%": {
+        "n": 20,
+        "covered": 18
+      },
+      "global+0%": {
+        "n": 20,
+        "covered": 18
+      }
+    },
+    "S3": {
+      "global+10%": {
+        "n": 80,
+        "covered": 79
+      },
+      "profile+10%": {
+        "n": 80,
+        "covered": 71
+      },
+      "global+0%": {
+        "n": 80,
+        "covered": 78
+      }
+    },
+    "S4": {
+      "global+10%": {
+        "n": 37,
+        "covered": 37
+      },
+      "profile+10%": {
+        "n": 37,
+        "covered": 35
+      },
+      "global+0%": {
+        "n": 37,
+        "covered": 36
+      }
+    },
+    "S5": {
+      "global+10%": {
+        "n": 25,
+        "covered": 24
+      },
+      "profile+10%": {
+        "n": 25,
+        "covered": 18
+      },
+      "global+0%": {
+        "n": 25,
+        "covered": 23
+      }
+    },
+    "S6": {
+      "global+10%": {
+        "n": 54,
+        "covered": 54
+      },
+      "profile+10%": {
+        "n": 54,
+        "covered": 53
+      },
+      "global+0%": {
+        "n": 54,
+        "covered": 54
+      }
+    },
+    "S7": {
+      "global+10%": {
+        "n": 23,
+        "covered": 23
+      },
+      "profile+10%": {
+        "n": 23,
+        "covered": 23
+      },
+      "global+0%": {
+        "n": 23,
+        "covered": 23
+      }
+    },
+    "S8": {
+      "global+10%": {
+        "n": 52,
+        "covered": 52
+      },
+      "profile+10%": {
+        "n": 52,
+        "covered": 46
+      },
+      "global+0%": {
+        "n": 52,
+        "covered": 52
+      }
+    },
+    "S9": {
+      "global+10%": {
+        "n": 19,
+        "covered": 19
+      },
+      "profile+10%": {
+        "n": 19,
+        "covered": 19
+      },
+      "global+0%": {
+        "n": 19,
+        "covered": 19
+      }
+    },
+    "S10": {
+      "global+10%": {
+        "n": 17,
+        "covered": 17
+      },
+      "profile+10%": {
+        "n": 17,
+        "covered": 15
+      },
+      "global+0%": {
+        "n": 17,
+        "covered": 16
+      }
+    },
+    "S11": {
+      "global+10%": {
+        "n": 21,
+        "covered": 21
+      },
+      "profile+10%": {
+        "n": 21,
+        "covered": 20
+      },
+      "global+0%": {
+        "n": 21,
+        "covered": 21
+      }
+    },
+    "S12": {
+      "global+10%": {
+        "n": 24,
+        "covered": 24
+      },
+      "profile+10%": {
+        "n": 24,
+        "covered": 23
+      },
+      "global+0%": {
+        "n": 24,
+        "covered": 24
+      }
+    },
+    "S13": {
+      "global+10%": {
+        "n": 54,
+        "covered": 54
+      },
+      "profile+10%": {
+        "n": 54,
+        "covered": 52
+      },
+      "global+0%": {
+        "n": 54,
+        "covered": 54
+      }
+    },
+    "S14": {
+      "global+10%": {
+        "n": 18,
+        "covered": 18
+      },
+      "profile+10%": {
+        "n": 18,
+        "covered": 18
+      },
+      "global+0%": {
+        "n": 18,
+        "covered": 18
+      }
+    },
+    "S15": {
+      "global+10%": {
+        "n": 23,
+        "covered": 23
+      },
+      "profile+10%": {
+        "n": 23,
+        "covered": 23
+      },
+      "global+0%": {
+        "n": 23,
+        "covered": 23
+      }
+    },
+    "S16": {
+      "global+10%": {
+        "n": 18,
+        "covered": 18
+      },
+      "profile+10%": {
+        "n": 18,
+        "covered": 17
+      },
+      "global+0%": {
+        "n": 18,
+        "covered": 18
+      }
+    },
+    "S17": {
+      "global+10%": {
+        "n": 51,
+        "covered": 49
+      },
+      "profile+10%": {
+        "n": 51,
+        "covered": 47
+      },
+      "global+0%": {
+        "n": 51,
+        "covered": 49
+      }
+    },
+    "S18": {
+      "global+10%": {
+        "n": 64,
+        "covered": 64
+      },
+      "profile+10%": {
+        "n": 64,
+        "covered": 59
+      },
+      "global+0%": {
+        "n": 64,
+        "covered": 64
+      }
+    },
+    "S19": {
+      "global+10%": {
+        "n": 22,
+        "covered": 22
+      },
+      "profile+10%": {
+        "n": 22,
+        "covered": 22
+      },
+      "global+0%": {
+        "n": 22,
+        "covered": 22
+      }
+    },
+    "S20": {
+      "global+10%": {
+        "n": 49,
+        "covered": 49
+      },
+      "profile+10%": {
+        "n": 49,
+        "covered": 46
+      },
+      "global+0%": {
+        "n": 49,
+        "covered": 49
+      }
+    },
+    "OSF-educational": {
+      "global+10%": {
+        "n": 91,
+        "covered": 91
+      },
+      "profile+10%": {
+        "n": 91,
+        "covered": 89
+      },
+      "global+0%": {
+        "n": 91,
+        "covered": 91
+      }
+    }
+  }
+}

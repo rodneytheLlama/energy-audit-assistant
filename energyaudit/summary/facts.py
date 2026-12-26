@@ -14,6 +14,7 @@ import sqlite3
 from datetime import date
 
 from .. import fmt, insight
+from . import uncertainty
 from ..analysis import BUILDING
 from ..settings import Settings
 
@@ -104,6 +105,7 @@ def build_facts(conn: sqlite3.Connection, settings: Settings, day: str) -> dict 
         "day": day, "date_text": fmt.long_date(d), "building": settings["building.name"], "day_type": row["day_type"],
         "status": status, "peak_time": row["peak_time_local"], "baseline_days_used": row["baseline_days_used"],
         "has_baseline": row["baseline_kwh"] is not None,
+        "energy_range": uncertainty.fact_block(conn, day),
         "figures": figures, "anomalies": anomalies, "meters": meters, "top_meters": top_meters, "billing": billing,
         "counts": {"critical": counts["critical"], "warning": counts["warning"], "anomalies": len(anomalies),
                    "gap_periods": gaps["n"], "missing_intervals": gaps["s"],

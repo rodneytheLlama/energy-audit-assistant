@@ -28,6 +28,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from typing import Iterable
 
+from . import outage
 from .anomalies import Anomaly, ScopeInput, detect
 from .db import now_precise
 from .settings import Settings
@@ -61,6 +62,7 @@ class Analyzer:
         # Caches, keyed by (meter, day): the raw rows, and the kW-over-time line built from them.
         self._kwh: dict[tuple[str, str], list[tuple[datetime, float, float]]] = {}
         self._pts: dict[tuple[str, str], list[Point]] = {}
+        self.outage_params = outage.OutageParams()
 
     # ---------------------------------------------------------------- data access
     # One meter's readings for one day as (time in UTC, kW, kWh), oldest first. `day` is the local calendar day the
@@ -204,6 +206,7 @@ class Analyzer:
         with conn:
             conn.execute("DELETE FROM daily_metrics WHERE day=?", (day,))
             conn.execute("DELETE FROM data_gaps WHERE day=?", (day,))
+            conn.execute("DELETE FROM daily_bounds WHERE day=?", (day,))
         # No meter has data for this day: clear any old flags and stop.
         if not relevant:
             with conn:
@@ -255,10 +258,18 @@ class Analyzer:
             # Insert at the front so the building row comes first.
             rows.insert(0, (BUILDING, met, base, donors))
 
+        # ---- Step 3b: the day's energy range when readings are missing (outage.py) ----
+        # With no gaps low = high = recorded. The anomaly rules use it so a day with missing readings is judged on what is certain
+        # (e.g. "even the lowest possible total is 30% above typical"), not on the partial recorded total.
+        bound_rows = outage.compute_day_bounds(self, day, d, day_type, slots, relevant, inc_rel, self.outage_params)
+        bounds = {r[1]: r for r in bound_rows}      # scope -> (day, scope, recorded, low, high, missing, cause, method, donors, bounded)
+
         # ---- Step 4: compare with baselines, then save one daily_metrics row per scope ----
         # --- baselines and comparisons, then persist ------------------------
         scope_inputs: list[ScopeInput] = []
         for scope, met, base, donors in rows:
+            br = bounds.get(scope)
+            met["kwh_low"], met["kwh_high"], met["gap_slots"] = (br[3], br[4], br[5]) if br else (None, None, 0)
             # Attach the baseline figures to the metrics so they are saved alongside today's numbers.
             met["baseline_kwh"], met["baseline_peak_kw"], met["baseline_baseload_kw"] = base["kwh"], base["peak"], base["baseload"]
             met["baseline_days_used"] = base["days"]
@@ -299,6 +310,8 @@ class Analyzer:
         # Save the gaps found in step 2.
         with conn:
             conn.executemany("INSERT INTO data_gaps(day,meter_id,start_ts_utc,end_ts_utc,intervals) VALUES(?,?,?,?,?)", gaps)
+            # Energy range for the day (computed above, before the anomaly rules needed it).
+            conn.executemany(outage.INSERT_SQL, bound_rows)
 
         # ---- Step 5: run the smoke alarm and save what it finds ----
         # day_bounds = local midnight to the next local midnight, as UTC (23 or 25 hours long on clock-change days).

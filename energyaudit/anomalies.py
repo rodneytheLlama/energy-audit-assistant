@@ -132,7 +132,25 @@ def detect(day: str, day_type: str, scopes: list[ScopeInput], s: Settings,
             total, peak = m.get("total_kwh"), m.get("peak_kw")
             # Don't judge the day's TOTAL when many readings are missing: a half-empty day would look falsely "low".
             cov_ok = m["coverage_pct"] >= s["data.min_coverage_pct"]
-            if base_kwh and base_kwh > 0 and total is not None and cov_ok:
+            if base_kwh and base_kwh > 0 and total is not None and m.get("gap_slots"):
+                # Readings are missing: judge the day on its energy RANGE (outage.py), flagging only what is certain. "High" needs even
+                # the lowest possible total to be high; "low" needs even the highest possible total to be low (impossible when no
+                # upper bound exists). Anything in between is uncertain, so no energy flag; the data-quality rules and the summary
+                # report the range instead.
+                lo_b, hi_b = m.get("kwh_low"), m.get("kwh_high")
+                sev = _sev_high(lo_b / base_kwh, s["anomaly.daily_high_warn"], s["anomaly.daily_high_critical"]) if lo_b is not None else None
+                if sev:
+                    dev = (lo_b / base_kwh - 1) * 100
+                    mk(sc, "daily_energy_high", sev, day_start, day_end, True, lo_b, base_kwh, base_kwh * s["anomaly.daily_high_warn"], dev, "kWh",
+                       f"{lab} used at least {fmt.kwh(lo_b)} kWh (readings were missing), {fmt.pct(dev)}% above its typical {day_type} level of {fmt.kwh(base_kwh)} kWh.")
+                elif hi_b is not None:
+                    r_hi = hi_b / base_kwh
+                    sev_low = "critical" if r_hi <= s["anomaly.daily_low_critical"] else "warning" if r_hi <= s["anomaly.daily_low_warn"] else None
+                    if sev_low:
+                        dev = (1 - r_hi) * 100
+                        mk(sc, "daily_energy_low", sev_low, day_start, day_end, True, hi_b, base_kwh, base_kwh * s["anomaly.daily_low_warn"], -dev, "kWh",
+                           f"{lab} used at most {fmt.kwh(hi_b)} kWh (readings were missing), {fmt.pct(dev)}% below its typical {day_type} level of {fmt.kwh(base_kwh)} kWh.")
+            elif base_kwh and base_kwh > 0 and total is not None and cov_ok:
                 # Daily energy: today / typical. 1.30 means 30% above typical.
                 ratio = total / base_kwh
                 sev = _sev_high(ratio, s["anomaly.daily_high_warn"], s["anomaly.daily_high_critical"])
