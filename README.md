@@ -61,7 +61,7 @@ instance/              database and keys (created at run time; never share)
 python -m pytest -q
 ```
 
-## Honest status
+## Current status
 
 - The number guard is tested against a simulated writer and tampered text. The hallucination rate of the real model is **not yet measured** (needs an API key): `python eval/run_hallucination_eval.py --gemini` (or `--claude`).
 - The two-reader comparison needs two real readers: see `docs/READER_STUDY.md`. No results exist yet.
@@ -71,13 +71,6 @@ python -m pytest -q
 
 
 The dashboard has day-by-day navigation (Oldest, Previous, Latest, Next, date picker); see docs/EXTENSIONS.md.
-
-
-**Snapshot 10** adds a Gemini writer and a full draft log: every draft behind every summary (including failed AI drafts), with the checker's verdict per figure, is kept in the database and in each evaluation run, and exports to CSV (`python -m energyaudit export-summaries`, `python eval/export_log.py`). See docs/EVALUATION.md, "What is recorded".
-
-**Snapshot 11** fixes three things found by the first live Gemini test: (1) the data-quality wording check no longer treats a true "0 missing intervals" as a claim of missing data; (2) `eval/run_hallucination_eval.py --skip-last N` lets a re-run use held-out days that were not seen before the fix; (3) the model time-out in `config/settings.toml` is 180 s (replies took 42-57 s). Tests: 241 passing.
-
-**Snapshot 12** adds *uncertainty-faithful reporting*. When readings are missing (a power cut, a logger fault, one dead meter), the day's energy is no longer the recorded total: `energyaudit/outage.py` classifies each gap (building-wide / several meters / one meter) and stores the lowest and highest energy the day could really have been in the new `daily_bounds` table (schema 5). The daily-energy anomaly rules judge a gap day on that range, the fact sheet carries it, and `summary/uncertainty.py` adds eight checks (omitted or one-sided range, recorded figure passed off as the total, gap called minor, power cut stated as fact, wrong cause, comparison with typical computed from a partial total, direction claimed when typical lies inside the range). `energyaudit/sampledata_outage.py` makes a site with outages whose true energy is known (durations follow the runs of zero readings in the Western Cape schools data, treated as outages); `eval/run_uncertainty_eval.py` measures the effect and `eval/real_coverage.py` checks the ranges on real meter series.
 
 **Snapshot 13** adds the real-model probe and its first result, and removes a duplicate. The same live model is asked about the same gap days with the energy range in its fact sheet (`gemini_range`) and without it (`gemini_partial`, what snapshots 1-11 gave it), first drafts only, so the question "does the model hedge about missing data on its own, and does the range help?" has a measured answer. `eval/run_real_probe.py` is built for a free key with a hard daily budget (the model used allows 20 requests a day per project and 5 a minute; the day resets at midnight Pacific time). A ledger (`eval/results/probe/quota_ledger.json`) counts every request sent, successful or not, and the script stops before the budget is gone (`--daily-limit`, `--reserve`, `--already-used N` for requests made elsewhere with the same project). Only days with an outage are asked, each twice (range, then partial, back to back), the widest outages first, so 20 requests give 10 complete pairs and a later day continues where the last stopped. Every call is saved to `eval/results/probe/probe_rows.jsonl` as it returns; time-outs, quota errors and cut-off replies are availability failures, counted against the budget and left out of every rate; zero events are reported with the rule of three; `--report-only` pools all sessions. The Gemini client waits the time the server asks for on HTTP 429 (capped at 90 s) and stops at once, with the server's message, when the daily quota is spent. `summary.max_tokens` in `config/settings.toml` is 8000 (the maximum) so longer replies are not cut off. The probe uses `gemini-helium` with `summary.gemini_thinking = "low"` (a setting that is sent as the model's thinking level; empty leaves the model's default). Rows record the model and thinking level they were made with; a different model or level is never mixed into a pair, and the quota ledger restarts for a new model (`--all-setups` pools everything in the report). Run (PowerShell, key at a hidden prompt as in the Snapshot 9 notes):
 
