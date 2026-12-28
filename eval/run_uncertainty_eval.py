@@ -2,9 +2,7 @@
 """Uncertainty-faithful reporting: does the summary tell the truth about missing data?
 
     python eval/run_uncertainty_eval.py                              # template + legacy template + simulated writers (no key)
-    GEMINI_API_KEY=... python eval/run_uncertainty_eval.py --gemini --per-condition 2 --pause 8   # adds a small real-model probe (see below)
-    python eval/run_uncertainty_eval.py --gemini --per-condition 2 --offset 2 --pause 8   # later session: the next 2 days per condition
-    (For the real-model part on its own, resumable and saved call by call, use eval/run_real_probe.py.)
+    (The real-model probe is a separate, budgeted and resumable script: eval/run_real_probe.py.)
 
 World: a synthetic 8-meter site (energyaudit/sampledata_outage.py) whose true energy is known. After 35 days of history, days are
 cycled through seven conditions - no gap, and a building-wide (logger/power) or single-meter outage of 1.5, 3.5 or 6 hours (the
@@ -14,9 +12,7 @@ Writers
   legacy_template  the writer of snapshots 1-11: it never mentions a range (what the number check alone would accept)
   template         the snapshot-12 template: states the range and the cause
   simulated_r      the stand-in writer with first-draft slip rate r; its slips are PARAMETERS, so its rates describe the guard, not a real model
-  gemini_range     a real model given the fact sheet WITH the energy range (the system as designed)
-  gemini_partial   the same model, same days, fact sheet WITHOUT the range (what snapshots 1-11 gave it): does it hedge unprompted?
-                   Rows where the service returned nothing (time-out, quota, error) are availability failures and are excluded from every rate.
+
 
 Measures (per writer and condition; 'raw' = first draft, no guard)
   figure_rate_pct     unsupported figures / figures checked (the original hallucinated-number rate)
@@ -37,7 +33,6 @@ import re
 import shutil
 import sys
 import tempfile
-import time
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -50,11 +45,11 @@ from energyaudit import outage                                         # noqa: E
 from energyaudit.sampledata_outage import generate_site                # noqa: E402
 from energyaudit.summary import engine, uncertainty                    # noqa: E402
 from energyaudit.summary.facts import build_facts                      # noqa: E402
-from energyaudit.summary.providers import FactsWithoutRange, GeminiProvider, SimulatedProvider, TemplateProvider  # noqa: E402
+from energyaudit.summary.providers import SimulatedProvider, TemplateProvider  # noqa: E402
 from energyaudit.summary.verify import verify_summary                  # noqa: E402
 from helpers import build_db                                           # noqa: E402
 
-SNAPSHOT = 12
+SNAPSHOT = 13
 HISTORY_DAYS = 35
 PER_CONDITION = 12
 CONDITIONS = [("none", None, None), ("building_1.5h", "gateway", 1.5), ("building_3.5h", "gateway", 3.5), ("building_6h", "gateway", 6.0),
@@ -104,7 +99,7 @@ def score(rows):
 _GAP_MENTION = re.compile(r"\b(missing|incomplete|gaps?|outage|power cut|partial|not complete|lost readings|did not report|stopped reporting)\b", re.I)
 
 
-def run_writer(conn, s, days, assign, provider, mode, label, pause=0.0):
+def run_writer(conn, s, days, assign, provider, mode, label, include_text=False):
     """One summary per day. ``drafted`` is False when the writer returned nothing (time-out, quota, HTTP error): such rows are availability
     failures, not writer behaviour, and are left out of every rate."""
     out = []
@@ -122,20 +117,13 @@ def run_writer(conn, s, days, assign, provider, mode, label, pause=0.0):
                     "codes": first.get("codes", []) if drafted else [], "mentions_gap": mention,
                     "number_only_ok": drafted and all(p.startswith("Uncertainty:") for p in first["problems"]),
                     "published_ok": bool(rec["verified"]), "published_codes": rec["verification"].get("codes", []), "attempts": rec["attempts"],
-                    "fallback": bool(rec["fallback_used"]), "error": (a1 or {}).get("error"), "model": (a1 or {}).get("model")})
-        if pause and getattr(provider, "name", "") == "gemini":
-            time.sleep(pause)
+                    "fallback": bool(rec["fallback_used"]), "error": (a1 or {}).get("error"), "model": (a1 or {}).get("model"),
+                    **({"text": text} if include_text else {})})
     return out
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--gemini", action="store_true")
-    ap.add_argument("--per-condition", type=int, default=2, help="days per condition sent to a real model")
-    ap.add_argument("--pause", type=float, default=8.0)
-    ap.add_argument("--offset", type=int, default=0, help="skip this many of the latest days per condition (to take fresh days in a later session)")
-    ap.add_argument("--variants", nargs="*", default=["range", "partial"], choices=["range", "partial"],
-                    help="real-model probe: 'range' = fact sheet with the energy range, 'partial' = without it (what snapshots 1-11 gave the writer)")
     ap.add_argument("--rates", type=float, nargs="*", default=[0.2, 0.35, 0.6])
     ap.add_argument("--seed", type=int, default=21)
     a = ap.parse_args()
@@ -171,22 +159,6 @@ def main():
     for rate in a.rates:
         for mode in ("raw", "guarded"):
             rows += run_writer(conn, s, eval_days, assign, SimulatedProvider(error_rate=rate, seed=1), mode, f"simulated_{rate}")
-    # -- optional real model probe (raw first drafts only; the two fact-sheet variants are asked about the SAME days)
-    probe_avail = {}
-    if a.gemini:
-        gp = GeminiProvider(s)
-        chosen = []
-        for name, _, _ in CONDITIONS:
-            days_c = [d for d in eval_days if assign[d[0]] == name]
-            hi = len(days_c) - a.offset
-            chosen += days_c[max(0, hi - a.per_condition):hi]
-        for variant in a.variants:
-            prov = gp if variant == "range" else FactsWithoutRange(gp)
-            got = run_writer(conn, s, chosen, assign, prov, "raw", f"gemini_{variant}", pause=a.pause)
-            rows += got
-            probe_avail[variant] = {"calls": len(got), "drafts_returned": sum(r["drafted"] for r in got),
-                                    "errors": dict(Counter((r["error"] or "")[:60] for r in got if not r["drafted"]))}
-
     # -- per-slip detection by the uncertainty verifier.  Some slips only make sense on some days (calling a gap "minor" is wrong only when
     #    the range is wide; "a power cut" is overclaimed only when the data cannot tell a cut from a logger fault; "above typical" is
     #    unknowable only when typical lies inside the range), so each is counted on the days where it applies and also by ANY code.
@@ -235,7 +207,7 @@ def main():
             table[f"{w}/{mode}"] = {"all": allr, "by_condition": per}
 
     result = {"snapshot": SNAPSHOT, "seed": a.seed, "history_days": HISTORY_DAYS, "per_condition": PER_CONDITION, "range_check": range_check,
-              "false_rejections": false_rej, "per_slip_detection": slips, "probe_availability": probe_avail, "table": table}
+              "false_rejections": false_rej, "per_slip_detection": slips, "table": table}
     (run / "uncertainty_results.json").write_text(json.dumps(result, indent=2))
     with open(run / "summaries.csv", "w", newline="") as f:
         w = csv.writer(f)

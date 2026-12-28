@@ -51,3 +51,7 @@ push_snapshot10.sh
 # OS generated files
 .DS_Store
 Thumbs.db
+
+# Free-tier quota bookkeeping and loose archives
+eval/results/probe/quota_ledger.json
+*.zip

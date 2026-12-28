@@ -279,15 +279,21 @@ class GeminiProvider:
 
     # Two spellings of 'reply as JSON matching this schema'. Google's current docs use responseFormat.text; the older
     # responseMimeType/responseJsonSchema pair is kept as a fallback in case the server rejects the first.
+    # summary.gemini_thinking ('' = the model's default, else minimal/low/medium/high) is sent as generationConfig.thinkingConfig.thinkingLevel.
+    # A low level shortens the wait and keeps the reply inside the token limit, which matters on a busy free tier.
     @staticmethod
-    def _formats(max_tokens: int) -> list[dict]:
-        return [{"maxOutputTokens": max_tokens, "temperature": 0.2,
+    def _formats(max_tokens: int, thinking: str = "") -> list[dict]:
+        cfgs = [{"maxOutputTokens": max_tokens, "temperature": 0.2,
                  "responseFormat": {"text": {"mimeType": "APPLICATION_JSON", "schema": SUMMARY_SCHEMA}}},
                 {"maxOutputTokens": max_tokens, "temperature": 0.2,
                  "responseMimeType": "application/json", "responseJsonSchema": SUMMARY_SCHEMA}]
+        if thinking:
+            for c in cfgs:
+                c["thinkingConfig"] = {"thinkingLevel": thinking}
+        return cfgs
 
     # Free keys are rate limited (HTTP 429) and busy servers answer 503. Wait and try again a few times before giving up, so a
-    # rate limit does not get recorded as a failed summary. Two refinements (snapshot 12): when the server says how long to wait
+    # rate limit does not get recorded as a failed summary. Two refinements (snapshot 13): when the server says how long to wait
     # (retryDelay in the 429 body) that is the wait used, and when the body says the DAILY quota is spent, waiting minutes cannot
     # help, so the call fails at once with the server's own message instead of burning more requests. Set RETRIES = 0 to turn this off.
     RETRIES = 3
@@ -304,24 +310,28 @@ class GeminiProvider:
         m = re.search(r'"retryDelay"\s*:\s*"([0-9.]+)s"', body)
         return float(m.group(1)) if m else None
 
+    attempts = 0     # HTTP requests sent by this process (every try, successful or not): a free key's daily quota is counted in requests
+
     def _post(self, url: str, body: dict, timeout: int) -> dict:
         req = urllib.request.Request(url, data=json.dumps(body).encode(),
                                      headers={"content-type": "application/json", "x-goog-api-key": self.key})
         for k in range(self.RETRIES + 1):
+            GeminiProvider.attempts += 1
             try:
                 with urllib.request.urlopen(req, timeout=timeout) as r:
                     return json.loads(r.read())
             except urllib.error.HTTPError as e:
-                if e.code in (429, 503) and k < self.RETRIES:
-                    text = e.read().decode(errors="replace")
-                    if e.code == 429 and self._daily_quota_spent(text):
-                        raise ProviderError("Gemini API returned HTTP 429: the DAILY quota for this key and model is spent "
-                                            "(it resets once a day; another model name has its own quota). Server said: "
-                                            + " ".join(text.split())[:300]) from None
-                    wait = self._retry_delay(text)
-                    time.sleep(min(self.MAX_WAIT_SECONDS, wait if wait is not None else self.BACKOFF_SECONDS * (2 ** k)))
-                    continue
-                raise
+                if e.code not in (429, 503):
+                    raise
+                text = e.read().decode(errors="replace")
+                if e.code == 429 and self._daily_quota_spent(text):
+                    raise ProviderError("Gemini API returned HTTP 429: the DAILY quota for this key and model is spent "
+                                        "(it resets once a day; another model name has its own quota). Server said: "
+                                        + " ".join(text.split())[:300]) from None
+                if k >= self.RETRIES:
+                    raise ProviderError(f"Gemini API returned HTTP {e.code}: " + " ".join(text.split())[:300]) from None
+                wait = self._retry_delay(text)
+                time.sleep(min(self.MAX_WAIT_SECONDS, wait if wait is not None else self.BACKOFF_SECONDS * (2 ** k)))
 
     def generate(self, facts: dict, settings: Settings, feedback: str | None = None, attempt: int = 1) -> ProviderResult:
         if not self.key:
@@ -334,7 +344,7 @@ class GeminiProvider:
             user += "\n\n" + feedback
         url = f"{settings['summary.gemini_api_base'].rstrip('/')}/v1beta/models/{self.model}:generateContent"
         data = None
-        for i, cfg in enumerate(self._formats(settings["summary.max_tokens"])):
+        for i, cfg in enumerate(self._formats(settings["summary.max_tokens"], settings["summary.gemini_thinking"])):
             body = {"systemInstruction": {"parts": [{"text": system}]},
                     "contents": [{"role": "user", "parts": [{"text": user}]}], "generationConfig": cfg}
             try:

@@ -123,6 +123,7 @@ Settings live in `config/settings.toml`, in a table named for the first part of 
 | `summary.provider` | `auto` | auto, claude, gemini, template, simulated | console + file | 'auto' uses Claude when ANTHROPIC_API_KEY is set, else Gemini when GEMINI_API_KEY is set, otherwise the built-in template. 'simulated' is for testing only. |
 | `summary.model` | `claude-sonnet-5-5` | text | console + file | Model identifier used when the writer is Claude. |
 | `summary.gemini_model` | `gemini-flash-latest` | text | console + file | Model identifier used when the writer is Gemini. 'gemini-flash-latest' is an alias that Google moves to newer models; every summary records the exact version that answered (modelVersion). For a publication, pin a specific version. |
+| `summary.gemini_thinking` | `(empty)` | , minimal, low, medium, high | file only | How much the Gemini model may think before it answers: minimal, low, medium or high; empty uses the model's own default. A low level answers sooner and cuts fewer replies off. |
 | `summary.max_attempts` | `3` | 1 to 6 | console + file | If a summary fails verification the model is asked again (with the problems listed) up to this many times. |
 | `summary.fallback_to_template` | `True` | true / false | console + file | If every attempt fails verification, publish the deterministic template summary instead. |
 | `summary.auto_generate` | `True` | true / false | console + file | Create summaries automatically for the newest days in an upload. |

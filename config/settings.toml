@@ -83,10 +83,11 @@ flatline_ignore_below_kw = 0.5
 [summary]
 provider = "auto"                            # auto | claude | gemini | template | simulated
 model    = "claude-sonnet-5-5"                # used when the writer is Claude
-gemini_model = "gemini-flash-latest"          # used when the writer is Gemini; for a publication pin a dated version (each summary records the exact one used)
+gemini_model = "gemini-helium"                # used when the writer is Gemini; each summary records the exact version that answered (modelVersion)
+gemini_thinking = "low"                    # "", minimal, low, medium or high: how long the Gemini model may think ("low" answers sooner)
 max_attempts = 3
 max_tokens = 8000
-timeout_seconds = 180
+timeout_seconds = 300
 fallback_to_template = true
 auto_generate = true
 auto_generate_max_days = 3

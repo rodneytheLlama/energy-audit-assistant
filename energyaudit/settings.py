@@ -199,6 +199,7 @@ SPECS: list[Spec] = [
          "'simulated' is for testing only.", G_SUM, choices=("auto", "claude", "gemini", "template", "simulated"), ui=True),
     Spec("summary.model", "str", "claude-sonnet-5-5", "Claude model", "Model identifier used when the writer is Claude.", G_SUM, ui=True),
     Spec("summary.gemini_model", "str", "gemini-flash-latest", "Gemini model", "Model identifier used when the writer is Gemini. 'gemini-flash-latest' is an alias that Google moves to newer models; every summary records the exact version that answered (modelVersion). For a publication, pin a specific version.", G_SUM, ui=True),
+    Spec("summary.gemini_thinking", "str", "", "Gemini thinking level", "How much the Gemini model may think before it answers: minimal, low, medium or high; empty uses the model's own default. A low level answers sooner and cuts fewer replies off.", G_SUM, choices=("", "minimal", "low", "medium", "high")),
     Spec("summary.max_attempts", "int", 3, "Attempts before fallback",
          "If a summary fails verification the model is asked again (with the problems listed) up to this many times.", G_SUM, min=1, max=6, ui=True),
     Spec("summary.fallback_to_template", "bool", True, "Fall back to template",
