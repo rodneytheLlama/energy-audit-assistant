@@ -118,3 +118,16 @@ def test_writer_without_the_range_is_flagged_like_the_old_writer(env):
     v = verify_summary(conn, s, site.day_str(14), summ)
     assert v.n_unsupported == 0 and "omit_range" in v.codes
     assert facts["energy_range"] is not None                           # the original facts were not changed
+
+
+# Sentences from real drafts (2026-12-30) that the earlier rule wrongly read as a building-wide outage.
+@pytest.mark.parametrize("text", ["All meters reported 100.0% coverage except M03, which reported 93.8% coverage when one meter stopped reporting.",
+                                  "All meters reported 100.0% except M04 at 85.4%.",
+                                  "All meters except M07 reported 100.0% coverage; M07 delivered 75.0%."])
+def test_all_meters_except_one_is_not_a_building_wide_claim(text):
+    assert uncertainty._ALL_BUT_ONE.search(text)
+
+
+@pytest.mark.parametrize("text", ["All meters stopped reporting.", "All meters stopped reporting except M01.", "A building-wide outage caused the gap."])
+def test_real_building_wide_claims_are_still_caught(text):
+    assert uncertainty._ALL_SILENT.search(text) and not uncertainty._ALL_BUT_ONE.search(text)

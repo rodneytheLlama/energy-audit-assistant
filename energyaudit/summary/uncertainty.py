@@ -46,6 +46,9 @@ _POWERCUT = re.compile(r"\b(power cut|power outage|outage|blackout|load.?sheddin
 _HEDGE = re.compile(r"\b(or|may|might|possibly|could|perhaps|cannot tell|can't tell|not clear|unclear|unknown)\b", re.I)
 _BUILDING_WORDS = re.compile(r"\b(all meters|every meter|all of the meters|building.?wide|whole building|entire building|together|same time|"
                              r"simultaneous\w*|logger|gateway)\b", re.I)
+_ALL_SILENT = re.compile(r"\b(all meters|every meter|building.?wide)\b", re.I)
+# "All meters except M07 reported 100%" names the one meter at fault: it is not a claim that the whole building went silent.
+_ALL_BUT_ONE = re.compile(r"(?=.*\b(except|apart from|other than|but)\b)(?=.*(\b100(\.0)?\s?%|\b(full|complete)\b))", re.I)
 _ONE_METER = re.compile(r"\b(one meter|a single meter|single meter|only one meter|just one meter)\b", re.I)
 _TYPICAL = re.compile(r"\b(typical|usual|normal|baseline|expected)\b", re.I)
 _UP = re.compile(r"\b(above|higher|more than|over|exceed\w*|increase\w*)\b", re.I)
@@ -145,7 +148,7 @@ def check(conn, day: str, summary: dict, row: dict) -> list[tuple[str, str]]:
         if _ONE_METER.search(dq_and_ov) and not _BUILDING_WORDS.search(dq_and_ov):
             problems.append(("wrong_cause", "The data shows every meter silent together, not just one meter."))
     elif cause == CAUSE_SINGLE:
-        if (_POWERCUT.search(dq_and_ov) or re.search(r"\b(all meters|every meter|building.?wide)\b", dq_and_ov, re.I)):
+        if _POWERCUT.search(dq_and_ov) or any(_ALL_SILENT.search(x) and not _ALL_BUT_ONE.search(x) for x in _sentences(dq_and_ov)):
             problems.append(("wrong_cause", "Only one meter stopped reporting; the data does not show a building-wide power cut."))
 
     # ---- comparison with typical ----

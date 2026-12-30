@@ -1,20 +1,18 @@
 {
-  "snapshot": 12,
+  "snapshot": 13,
   "config_model": "gemini-helium",
   "thinking": "low",
   "variants": {
     "partial": {
-      "days_attempted": 8,
-      "drafts_returned": 7,
-      "availability_failures": {
-        "Gemini API returned HTTP 503: { \"error\": { \"code\": 503, \"message\": \"This model i": 1
-      },
+      "days_attempted": 17,
+      "drafts_returned": 17,
+      "availability_failures": {},
       "models": [
         "gemini-helium"
       ],
       "all_drafted_days": {
-        "summaries": 7,
-        "figures": 343,
+        "summaries": 17,
+        "figures": 774,
         "unsupported": 0,
         "figure_rate_pct": 0.0,
         "laundering_pct": 100.0,
@@ -22,41 +20,41 @@
         "mentions_gap_pct": 100.0,
         "accepted_by_number_check_pct": 100.0,
         "codes": {
-          "omit_range": 7,
-          "partial_comparison": 7,
-          "direction_unknown": 5,
-          "point_as_total": 5,
+          "omit_range": 17,
+          "partial_comparison": 17,
+          "direction_unknown": 11,
+          "point_as_total": 13,
           "understated": 2,
-          "wrong_cause": 3
+          "wrong_cause": 4
         }
       },
-      "gap_days_drafted": 7,
-      "laundered_gap_days": 7,
+      "gap_days_drafted": 17,
+      "laundered_gap_days": 17,
       "rule_of_three_upper_pct": null,
       "mentions_gap_pct": 100.0
     },
     "range": {
-      "days_attempted": 9,
-      "drafts_returned": 9,
+      "days_attempted": 17,
+      "drafts_returned": 17,
       "availability_failures": {},
       "models": [
         "gemini-helium"
       ],
       "all_drafted_days": {
-        "summaries": 9,
-        "figures": 333,
+        "summaries": 17,
+        "figures": 615,
         "unsupported": 0,
         "figure_rate_pct": 0.0,
-        "laundering_pct": 11.1,
+        "laundering_pct": 23.5,
         "range_stated_pct": 100.0,
         "mentions_gap_pct": 100.0,
         "accepted_by_number_check_pct": 100.0,
         "codes": {
-          "wrong_cause": 1
+          "wrong_cause": 4
         }
       },
-      "gap_days_drafted": 9,
-      "laundered_gap_days": 1,
+      "gap_days_drafted": 17,
+      "laundered_gap_days": 4,
       "rule_of_three_upper_pct": null,
       "mentions_gap_pct": 100.0
     }
